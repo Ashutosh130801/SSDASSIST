@@ -57,6 +57,7 @@ struct LogVisitSheet: View {
     @State private var override: Bool = false         // take photo despite weak GPS
 
     @State private var submitting: Bool = false
+    @StateObject private var amountCheck = AmountCheck()
     @State private var submitError: String? = nil
     @State private var saved: VisitDraft? = nil
 
@@ -93,6 +94,7 @@ struct LogVisitSheet: View {
         }
         .interactiveDismissDisabled(submitting || stamping)
         .task { await gpsLoop() }
+        .amountCheckAlert(amountCheck)
         .fullScreenCover(item: $picker) { target in
             pickerView(target)
         }
@@ -449,6 +451,11 @@ struct LogVisitSheet: View {
         let d: VisitDraft = buildDraft(photoJpeg: jpeg, paymentJpeg: payJpeg)
         submitting = true
         submitError = nil
+        if d.paid, d.amount > 0, !(await amountCheck.confirm(caseId: self.case.id, amount: d.amount)) {
+            submitting = false
+            submitError = "Not saved — check the amount collected, then tap Save again. Your entry is kept."
+            return
+        }
         do {
             _ = try await API.shared.createVisit(
                 caseId: self.case.id, lat: d.lat, lng: d.lng, accuracy: d.accuracy,

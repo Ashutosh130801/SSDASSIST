@@ -13,6 +13,7 @@ struct PaymentSheet: View {
     @State private var busy: Bool = false
     @State private var error: String? = nil
     @State private var seeded: Bool = false
+    @StateObject private var amountCheck = AmountCheck()
 
     private static let modes: [String] = ["UPI", "Cash", "Bank", "Card", "Cheque"]
 
@@ -56,6 +57,7 @@ struct PaymentSheet: View {
             }
         }
         .interactiveDismissDisabled(busy)
+        .amountCheckAlert(amountCheck)
         .onAppear {
             if !seeded {
                 seeded = true
@@ -83,6 +85,7 @@ struct PaymentSheet: View {
         let id: Int = self.case.id
         let m: String = mode
         Task {
+            if !(await amountCheck.confirm(caseId: id, amount: a)) { busy = false; return }
             do {
                 _ = try await API.shared.recordPayment(id: id, amount: a, mode: m, normStab: ns)
                 busy = false

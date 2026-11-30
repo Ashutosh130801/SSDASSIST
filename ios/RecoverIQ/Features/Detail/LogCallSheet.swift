@@ -15,6 +15,7 @@ struct LogCallSheet: View {
     @State private var normStab: String = "STAB"
     @State private var dateIso: String = DateUtil.plusDaysIso(1)
     @State private var busy: Bool = false
+    @StateObject private var amountCheck = AmountCheck()
     @State private var error: String? = nil
 
     init(case c: Case, onDone: @escaping () -> Void) {
@@ -59,6 +60,7 @@ struct LogCallSheet: View {
             }
         }
         .interactiveDismissDisabled(busy)
+        .amountCheckAlert(amountCheck)
     }
 
     private var form: some View {
@@ -113,6 +115,8 @@ struct LogCallSheet: View {
         busy = true
         error = nil
         Task {
+            if call.disposition == "PAID", call.paidAmount > 0,
+               !(await amountCheck.confirm(caseId: call.caseId, amount: call.paidAmount)) { busy = false; return }
             do {
                 _ = try await API.shared.logCall(body: call)
                 busy = false

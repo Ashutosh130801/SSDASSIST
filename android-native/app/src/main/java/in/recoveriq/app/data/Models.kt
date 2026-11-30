@@ -308,6 +308,13 @@ data class TimelineEvent(
     @Json(name = "ptp_date") val ptpDate: String? = null,
 )
 
+// ---- Payment sanity check (duplicate amount / amount looks like ENR or TOS) ----
+@JsonClass(generateAdapter = true)
+data class PaymentWarning(val kind: String = "", val text: String = "")
+
+@JsonClass(generateAdapter = true)
+data class PaymentCheck(val warnings: List<PaymentWarning> = emptyList())
+
 // ---- Calls ----
 @JsonClass(generateAdapter = true)
 data class CallCreate(

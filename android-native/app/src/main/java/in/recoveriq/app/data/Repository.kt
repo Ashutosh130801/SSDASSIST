@@ -140,6 +140,12 @@ class Repository(context: Context) {
     suspend fun updateCase(id: Int, update: CaseUpdate): Case = Api.service.updateCase(id, update)
     suspend fun recordPayment(id: Int, amount: Double, mode: String = "UPI", note: String? = null, normStab: String? = null): Case =
         Api.service.recordPayment(id, PaymentRequest(amount, mode, note, normStab))
+    /** Warnings to confirm before saving a payment (same amount already recorded / looks like the
+     *  ENR or TOS). Empty when all is fine — and never blocks a save if the check itself fails. */
+    suspend fun paymentWarnings(id: Int, amount: Double): List<String> =
+        if (amount <= 0.0) emptyList()
+        else runCatching { Api.service.paymentCheck(id, amount).warnings.map { it.text }.filter { it.isNotBlank() } }
+            .getOrDefault(emptyList())
     suspend fun timeline(id: Int): List<TimelineEvent> = Api.service.timeline(id)
     suspend fun callsForCase(id: Int): List<CallOut> = Api.service.callsForCase(id)
     suspend fun visitsForCase(id: Int): List<VisitOut> = Api.service.visitsForCase(id)

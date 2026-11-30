@@ -1502,6 +1502,59 @@ class PaymentIn(BaseModel):
     auto_debit: bool = False          # auto-debit / e-NACH: allow ₹0 and still mark PAID
 
 
+@router.get("/{case_id}/payment-check")
+def payment_check(case_id: int, amount: Decimal, db: Session = Depends(get_db),
+                  user: models.User = Depends(get_current_user)):
+    """Sanity checks BEFORE a FOS / caller saves a payment (read-only, nothing is changed):
+    • duplicate — the same amount was already recorded as a payment on this case;
+    • looks like a balance — the amount equals (or is within 0.5 % of) the case's ENR or TOS,
+      a common mistake of typing the outstanding instead of what was actually collected.
+    The apps show these as "are you sure?" prompts; the user can still continue."""
+    case = _scope(db.query(models.Case), user).filter(models.Case.id == case_id).first()
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found")
+    amt = Decimal(str(amount or 0)).quantize(Decimal("0.01"))
+    warnings = []
+    if amt <= 0:
+        return {"warnings": warnings}
+    names = {}
+
+    def _who(uid):
+        if uid not in names:
+            u = db.get(models.User, uid) if uid else None
+            names[uid] = (u.name if u else "")
+        return names[uid]
+
+    prev = []   # (when, amount, by, via)
+    for cl in db.query(models.CallLog).filter(models.CallLog.case_id == case.id,
+                                              models.CallLog.disposition.in_(("PAYMENT", "PAID"))).all():
+        if Decimal(cl.ptp_amount or 0) > 0:
+            prev.append((cl.created_at, Decimal(cl.ptp_amount), _who(cl.caller_id), "payment" if cl.disposition == "PAYMENT" else "call (PAID)"))
+    for v in db.query(models.Visit).filter(models.Visit.case_id == case.id, models.Visit.amount_collected > 0).all():
+        prev.append((v.created_at, Decimal(v.amount_collected), _who(v.officer_id), "field visit"))
+    prev.sort(key=lambda x: x[0] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+    same = [p for p in prev if abs(p[1] - amt) < Decimal("0.01")]
+    if same:
+        when, a, by, via = same[0]
+        ts = when.astimezone(_IST_TZ).strftime("%d %b %Y, %I:%M %p") if when else "earlier"
+        last_note = " (this was the LAST payment recorded)" if prev and prev[0] is same[0] else ""
+        warnings.append({"kind": "duplicate",
+                         "text": f"₹{a:,.0f} was already recorded on this case on {ts}"
+                                 f"{' by ' + by if by else ''} via {via}{last_note}. Is this a NEW, separate payment?"})
+    hits = {}   # value → labels (ENR and TOS are often the same number → one message)
+    for label, val in (("ENR", case.enr), ("TOS (total outstanding)", case.total_outstanding)):
+        v = Decimal(val or 0).quantize(Decimal("0.01"))
+        if v > 0 and abs(v - amt) <= max(Decimal("1"), v * Decimal("0.005")):
+            hits.setdefault(v, []).append(label)
+    for v, labels in hits.items():
+        exact = abs(v - amt) < Decimal("1")
+        warnings.append({"kind": "balance",
+                         "text": f"₹{amt:,.0f} is {'exactly' if exact else 'almost'} the {' / '.join(labels)} of this case (₹{v:,.0f}). "
+                                 f"Are you entering the amount actually COLLECTED, not the balance?"})
+    out = warnings
+    return {"warnings": out}
+
+
 @router.post("/{case_id}/payment", response_model=schemas.CaseOut)
 def record_payment(case_id: int, body: PaymentIn, db: Session = Depends(get_db),
                    user: models.User = Depends(require_roles("telecaller", "admin", "fos"))):

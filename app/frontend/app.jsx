@@ -122,6 +122,21 @@ async function saveBlob(filename, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
+/* Payment sanity check before saving: same amount already recorded on this case (duplicate), or the
+   amount equals / is almost the ENR / TOS (balance typed instead of what was collected). The user
+   sees the reasons and can still continue. Never blocks if the check itself fails. */
+async function confirmPaymentAmount(caseId, amount) {
+  const a = parseFloat(amount || '0') || 0;
+  if (!caseId || a <= 0) return true;
+  try {
+    const r = await api(`/api/cases/${caseId}/payment-check?amount=${encodeURIComponent(a)}`);
+    const w = (r && r.warnings) || [];
+    if (!w.length) return true;
+    return window.confirm('⚠️ Are you entering the correct amount?\n\n' + w.map(x => '• ' + x.text).join('\n\n')
+      + '\n\nPress OK to save anyway, or Cancel to correct the amount.');
+  } catch (e) { return true; }
+}
+
 async function download(path, filename) {
   try {
     const res = await fetch(path, { headers: store.t ? { Authorization: 'Bearer ' + store.t } : {} });
@@ -4087,6 +4102,7 @@ function VisitModal({ c, onClose, onDone }) {
     setPhoto(stamped); setPhotoUrl(URL.createObjectURL(stamped)); setStamping(false);
   };
   const submit = async () => {
+    if (paid && !(await confirmPaymentAmount(c.id, amount))) return;
     setErr(''); setBusy(true);
     try {
       const f = new FormData(); f.append('case_id', c.id);
@@ -5007,6 +5023,7 @@ function CallModal({ c, onClose, onDone }) {
   const zeroPaid = isPaid && paidNum <= 0;
   const save = async () => {
     if (zeroPaid && !autoDebit) { setErr('Enter the amount collected, or tick auto-debit for a ₹0 settlement.'); return; }
+    if (isPaid && paidNum > 0 && !(await confirmPaymentAmount(c.id, paidNum))) return;
     setErr(''); setBusy(true);
     const body = { case_id: c.id, disposition: dispo, note };
     if (isPTP) { body.ptp_amount = amt || '0'; body.ptp_date = ptpDate || null; }
@@ -5204,6 +5221,7 @@ function CaseDrawer({ c, onClose, onChanged, manageBack = true, notice = null, f
     // Caller does NOT choose NORM/STAB — the amount decides PAID vs PARTIAL. A ₹0 auto-debit
     // settlement is done from the Payment tab, not here, to avoid an accidental ₹0 settle.
     if (isPaid && !(parseFloat(amt || '0') > 0)) { toast('Enter the amount collected (use the Payment tab for a ₹0 auto-debit).', 'err'); return; }
+    if (isPaid && !(await confirmPaymentAmount(c.id, amt))) return;
     setBusy(true);
     const body = { case_id: c.id, disposition: dispo, note: callNote };
     if (isPTP) { body.ptp_amount = amt || '0'; body.ptp_date = ptpDate || null; }
@@ -5230,7 +5248,9 @@ function CaseDrawer({ c, onClose, onChanged, manageBack = true, notice = null, f
     } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
   };
   const recordPay = async () => {
-    if (!payAuto && !payAmt) return; setBusy(true);
+    if (!payAuto && !payAmt) return;
+    if (!payAuto && !(await confirmPaymentAmount(c.id, payAmt))) return;
+    setBusy(true);
     try { const updated = await api(`/api/cases/${c.id}/payment`, { method: 'POST', body: { amount: payAmt || '0', mode: payAuto ? 'Auto-debit' : payMode, note: payNote, norm_stab: showNS ? normStab : null, auto_debit: payAuto } });
       setCur(updated); setPayAmt(''); setPayNote(''); setPayAuto(false); toast(payAuto ? 'Auto-debit settlement recorded.' : 'Payment recorded.'); await refresh(); onChanged && onChanged();
     } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }

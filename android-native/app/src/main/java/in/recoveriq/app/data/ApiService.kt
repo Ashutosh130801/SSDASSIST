@@ -171,6 +171,9 @@ interface ApiService {
     @POST("api/cases/{id}/payment")
     suspend fun recordPayment(@Path("id") id: Int, @Body body: PaymentRequest): Case
 
+    @GET("api/cases/{id}/payment-check")
+    suspend fun paymentCheck(@Path("id") id: Int, @Query("amount") amount: Double): PaymentCheck
+
     @GET("api/cases/{id}/timeline")
     suspend fun timeline(@Path("id") id: Int): List<TimelineEvent>
 

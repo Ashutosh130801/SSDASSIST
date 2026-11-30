@@ -82,6 +82,16 @@ fun CaseDetailScreen(vm: AuthViewModel, user: User, caseId: Int, onBack: () -> U
     var showLogCall by remember { mutableStateOf(false) }
     var showVisit by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // "Are you entering the correct amount?" — shown before a payment is saved when the amount was
+    // already recorded on this case, or equals / is almost the ENR or TOS. The agent can still save.
+    var amountWarn by remember { mutableStateOf<Pair<List<String>, kotlinx.coroutines.CompletableDeferred<Boolean>>?>(null) }
+    suspend fun confirmAmount(amount: Double): Boolean {
+        val w = vm.repo.paymentWarnings(caseId, amount)
+        if (w.isEmpty()) return true
+        val answer = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        amountWarn = w to answer
+        return answer.await()
+    }
     val context = LocalContext.current
 
     Scaffold(
@@ -212,6 +222,7 @@ fun CaseDetailScreen(vm: AuthViewModel, user: User, caseId: Int, onBack: () -> U
                     onDismiss = { showPay = false },
                     onConfirm = { amount, mode, normStab ->
                         scope.launch {
+                            if (!confirmAmount(amount)) return@launch   // dialog stays open to correct it
                             runCatching { vm.repo.recordPayment(caseId, amount, mode, normStab = normStab) }
                             showPay = false; refresh++
                         }
@@ -225,6 +236,7 @@ fun CaseDetailScreen(vm: AuthViewModel, user: User, caseId: Int, onBack: () -> U
                     onDismiss = { showLogCall = false },
                     onConfirm = { call ->
                         scope.launch {
+                            if (call.disposition.equals("PAID", true) && call.paidAmount > 0 && !confirmAmount(call.paidAmount)) return@launch
                             runCatching { vm.repo.logCall(call.copy(caseId = caseId)) }
                             showLogCall = false; refresh++
                         }
@@ -242,6 +254,9 @@ fun CaseDetailScreen(vm: AuthViewModel, user: User, caseId: Int, onBack: () -> U
                         // Returns null only on a confirmed save; on failure returns the REAL reason
                         // (the server's message, e.g. "escalated — locked", or a network hint) so the
                         // agent isn't misled into thinking it's always a signal problem. Entry is kept.
+                        if (v.paid && v.amount > 0 && !confirmAmount(v.amount)) {
+                            return@LogVisitDialog "Not saved — check the amount collected, then tap Save again. Your entry is kept."
+                        }
                         val res = runCatching {
                             vm.repo.createVisit(
                                 caseId = caseId, lat = v.lat, lng = v.lng, accuracy = v.accuracy,
@@ -271,6 +286,15 @@ fun CaseDetailScreen(vm: AuthViewModel, user: User, caseId: Int, onBack: () -> U
                             }
                         }
                     },
+                )
+            }
+            amountWarn?.let { (texts, answer) ->
+                AlertDialog(
+                    onDismissRequest = { amountWarn = null; answer.complete(false) },
+                    title = { Text("Are you entering the correct amount?") },
+                    text = { Text(texts.joinToString("\n\n") { "• $it" }) },
+                    confirmButton = { TextButton(onClick = { amountWarn = null; answer.complete(true) }) { Text("Yes, save it") } },
+                    dismissButton = { TextButton(onClick = { amountWarn = null; answer.complete(false) }) { Text("Correct the amount") } },
                 )
             }
         }
