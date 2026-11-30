@@ -14,17 +14,17 @@
       "iconURL": "https://recoveriq.ssdenterprises.org.in/assets/logo.png",
       "tintColor": "2563EB",
       "category": "productivity",
-      "version": "1.0.6",
-      "versionDate": "2026-11-30T09:18:31Z",
+      "version": "1.0.7",
+      "versionDate": "2026-11-30T10:10:13Z",
       "downloadURL": "https://recoveriq.ssdenterprises.org.in/downloads/RecoverIQ.ipa",
-      "size": 3635942,
+      "size": 3642721,
       "versions": [
         {
-          "version": "1.0.6",
-          "buildVersion": "6",
-          "date": "2026-11-30T09:18:31Z",
+          "version": "1.0.7",
+          "buildVersion": "7",
+          "date": "2026-11-30T10:10:13Z",
           "downloadURL": "https://recoveriq.ssdenterprises.org.in/downloads/RecoverIQ.ipa",
-          "size": 3635942,
+          "size": 3642721,
           "minOSVersion": "16.0",
           "localizedDescription": "Latest improvements and fixes."
         }
