@@ -696,23 +696,55 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+_gate = {"busy": False, "logged": 0.0}
+
+
+def _gate_refresh():
+    """Reload the Services switchboard in a worker thread (never on the event loop)."""
+    from . import services as _svc
+    from .database import SessionLocal
+    db = SessionLocal()
+    try:
+        return _svc.load(db, fresh=True)
+    finally:
+        db.close()
+
+
+async def _gate_refresh_bg():
+    import asyncio
+    import time as _t
+    try:
+        await asyncio.to_thread(_gate_refresh)
+    except Exception as exc:
+        if _t.time() - _gate["logged"] > 60:      # don't flood the console
+            _gate["logged"] = _t.time()
+            print(f"[SSD] service switchboard refresh failed (using last known): {exc!r}", flush=True)
+    finally:
+        _gate["busy"] = False
+
+
 @app.middleware("http")
 async def _service_gate(request, call_next):
-    """A service switched off in ⚙️ Services answers 423 on its API (menus hide it too)."""
+    """A service switched off in ⚙️ Services answers 423 on its API (menus hide it too).
+    Uses the in-memory switchboard; a stale copy is refreshed in the background so this check
+    never blocks the server, even when the database is busy."""
     path = request.url.path
     if path.startswith("/api/") or path.startswith("/pay/"):
+        import asyncio
+        import time as _t
         from . import services as _svc
         key = _svc.api_owner(path)
         if key:
-            from .database import SessionLocal
-            db = SessionLocal()
-            try:
-                on = _svc.is_on(db, key)
-            except Exception as exc:          # never let the switchboard itself break a request
-                print(f"[SSD] service gate skipped for {path}: {exc!r}", flush=True)
-                on = True
-            finally:
-                db.close()
+            state = _svc._cache["v"]
+            if state is None:                         # first request / just saved: wait briefly
+                try:
+                    state = await asyncio.wait_for(asyncio.to_thread(_gate_refresh), timeout=5)
+                except Exception:
+                    state = None                      # can't tell → allow (never block work)
+            elif _t.time() - _svc._cache["t"] >= 5 and not _gate["busy"]:
+                _gate["busy"] = True
+                asyncio.create_task(_gate_refresh_bg())
+            on = True if state is None else state.get(key, {}).get("enabled", True)
             if not on:
                 from fastapi.responses import JSONResponse
                 return JSONResponse({"detail": f"{_svc.BY_KEY[key]['name']} is turned off by your administrator."}, status_code=423)
@@ -753,26 +785,30 @@ async def _capture_loop():
 async def _addons_sweeper():
     """🧩 Add-ons background work: deliver webhooks; run outreach journeys once a day when set to automatic."""
     import asyncio
-    from . import services as _svc, webhooks_out
-    from .database import SessionLocal
-    last_outreach = None
+    state = {"last_outreach": None}
+
+    def _tick():
+        from . import services as _svc, webhooks_out
+        from .database import SessionLocal
+        db = SessionLocal()
+        try:
+            if _svc.is_on(db, "open_api"):
+                webhooks_out.deliver_pending(db)
+            if _svc.is_on(db, "outreach") and _svc.settings_of(db, "outreach").get("auto_run"):
+                from .addons_common import now_ist
+                from .routers import outreach as _out
+                today = now_ist().date()
+                if state["last_outreach"] != today and _out._in_hours(db) and now_ist().hour >= 10:
+                    base = (settings.public_base_url or "").rstrip("/")
+                    _out.run(db, today, base)
+                    state["last_outreach"] = today
+        finally:
+            db.close()
+
     while True:
         await asyncio.sleep(30)
         try:
-            db = SessionLocal()
-            try:
-                if _svc.is_on(db, "open_api"):
-                    await asyncio.to_thread(webhooks_out.deliver_pending, db)
-                if _svc.is_on(db, "outreach") and _svc.settings_of(db, "outreach").get("auto_run"):
-                    from .addons_common import now_ist
-                    from .routers import outreach as _out
-                    today = now_ist().date()
-                    if last_outreach != today and _out._in_hours(db) and now_ist().hour >= 10:
-                        base = (settings.public_base_url or "").rstrip("/")
-                        await asyncio.to_thread(_out.run, db, today, base)
-                        last_outreach = today
-            finally:
-                db.close()
+            await asyncio.to_thread(_tick)      # DB work off the event loop
         except Exception:
             pass
 
@@ -784,11 +820,13 @@ async def _attendance_sweeper():
     from .database import SessionLocal
     while True:
         try:
-            db = SessionLocal()
-            try:
-                _att.sweep(db)
-            finally:
-                db.close()
+            def _sweep():
+                db = SessionLocal()
+                try:
+                    _att.sweep(db)
+                finally:
+                    db.close()
+            await asyncio.to_thread(_sweep)     # DB work off the event loop
         except Exception:
             pass
         await asyncio.sleep(180)

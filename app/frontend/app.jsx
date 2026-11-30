@@ -522,14 +522,24 @@ function drawRouteLeaflet(gmap, pts, opts) {
   // Road-snapped route (Mapbox Map Matching): draw it on the roads; the raw GPS line stays as an
   // invisible, clickable layer so tapping the route still shows each point's time.
   const roads = Array.isArray(opts.snapped) && opts.snapped.some(sg => sg.snapped);
+  // High-contrast route like ride-hailing apps: white halo → dark casing → bright blue core.
+  const casedLine = (ll) => {
+    out.layers.push(L.polyline(ll, { color: '#FFFFFF', weight: 12, opacity: .95, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(lm));
+    out.layers.push(L.polyline(ll, { color: '#0B2A5B', weight: 8, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(lm));
+    out.layers.push(L.polyline(ll, { color: '#1A73E8', weight: 4.5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(lm));
+  };
   if (roads) opts.snapped.forEach(sg => {
-    const ln = L.polyline(sg.coords, sg.snapped ? { color: '#2563EB', weight: 5, opacity: .9 } : { color: '#2563EB', weight: 3, opacity: .55, dashArray: '6 6' }).addTo(lm);
-    out.layers.push(ln);
+    if (sg.snapped) casedLine(sg.coords);
+    else {
+      out.layers.push(L.polyline(sg.coords, { color: '#FFFFFF', weight: 8, opacity: .9, lineCap: 'round', interactive: false }).addTo(lm));
+      out.layers.push(L.polyline(sg.coords, { color: '#0B2A5B', weight: 4, opacity: .9, dashArray: '8 7', lineCap: 'round', interactive: false }).addTo(lm));
+    }
   });
   let run = [P[0]];
   const flush = () => {
     if (run.length >= 2) {
-      const ln = L.polyline(run.map(p => [p.lat, p.lng]), roads ? { color: '#2563EB', weight: 16, opacity: 0 } : { color: '#2563EB', weight: 5, opacity: .9 }).addTo(lm);
+      if (!roads) casedLine(run.map(p => [p.lat, p.lng]));
+      const ln = L.polyline(run.map(p => [p.lat, p.lng]), { color: '#1A73E8', weight: 16, opacity: 0 }).addTo(lm);   // invisible, clickable
       const rc = run.slice();
       ln.on('click', (e) => {
         let b = rc[0], bd = Infinity;
@@ -542,8 +552,15 @@ function drawRouteLeaflet(gmap, pts, opts) {
   for (let i = 1; i < P.length; i++) {
     if (P[i].t - P[i - 1].t > GAP) {
       flush();
-      out.layers.push(L.polyline([[P[i - 1].lat, P[i - 1].lng], [P[i].lat, P[i].lng]],
-        { color: '#8494A8', weight: 4, opacity: .7, dashArray: '6,9' }).addTo(lm));
+      const ga = [P[i - 1].lat, P[i - 1].lng], gb = [P[i].lat, P[i].lng];
+      const gmin = Math.round((P[i].t - P[i - 1].t) / 60000);
+      const gm = Math.round(distKm(P[i - 1], P[i]) * 1000);
+      const hm = (t) => new Date(t).toLocaleTimeString('en-IN', { timeZone: IST_TZ, hour: '2-digit', minute: '2-digit' });
+      const tip = (gm >= 150 ? '<b>GPS gap</b>' : '<b>Stopped / no signal</b>') + ' · ' + hm(P[i - 1].t) + ' → ' + hm(P[i].t) + '<br>' + gmin + ' min'
+        + (gm >= 150 ? ' · ' + (gm >= 1000 ? (gm / 1000).toFixed(1) + ' km' : gm + ' m') + ' apart' : '');
+      out.layers.push(L.polyline([ga, gb], { color: '#FFFFFF', weight: 7, opacity: .9, lineCap: 'round', interactive: false }).addTo(lm));
+      out.layers.push(L.polyline([ga, gb], { color: '#F97316', weight: 4, opacity: 1, dashArray: '1 9', lineCap: 'round' })
+        .bindTooltip(tip, { sticky: true }).addTo(lm));
       run = [P[i]];
     } else run.push(P[i]);
   }
@@ -12101,16 +12118,39 @@ function PresenceBadge({ p }) {
     <span style={{ width: 8, height: 8, borderRadius: '50%', background: c, display: 'inline-block' }} />{label}</span>;
 }
 
-/* Self-fetching presence badge for a single user — drop <PersonPresence id={u.id} /> anywhere a
-   person / profile is shown. Refreshes every 45s. */
+/* Shared presence feed: every <PersonPresence> on screen registers its id here and ONE batched
+   request (up to 200 ids) refreshes them all every 45s — instead of one request per badge. */
+const PRES = { count: new Map(), data: {}, subs: new Set(), pending: new Set(), timer: null, loop: null };
+function presFetch(ids) {
+  const list = [...ids].filter(Boolean); if (!list.length) return;
+  for (let i = 0; i < list.length; i += 200) {
+    api('/api/attendance/presence?ids=' + list.slice(i, i + 200).join(','))
+      .then(m => { Object.assign(PRES.data, m || {}); PRES.subs.forEach(f => f()); }).catch(() => {});
+  }
+}
+function presWatch(id, fn) {
+  PRES.count.set(id, (PRES.count.get(id) || 0) + 1); PRES.subs.add(fn);
+  if (!(String(id) in PRES.data)) {
+    PRES.pending.add(id); clearTimeout(PRES.timer);
+    PRES.timer = setTimeout(() => { const p = PRES.pending; PRES.pending = new Set(); presFetch(p); }, 150);
+  }
+  if (!PRES.loop) PRES.loop = setInterval(() => { if (!document.hidden) presFetch(PRES.count.keys()); }, 45000);
+  return () => {
+    const n = (PRES.count.get(id) || 1) - 1; if (n <= 0) PRES.count.delete(id); else PRES.count.set(id, n);
+    PRES.subs.delete(fn);
+    if (!PRES.count.size && PRES.loop) { clearInterval(PRES.loop); PRES.loop = null; }
+  };
+}
+
+/* Presence badge for a single user — drop <PersonPresence id={u.id} /> anywhere a person / profile
+   is shown. Uses the shared batched feed above. */
 function PersonPresence({ id, style }) {
-  const [p, setP] = useState(null);
+  const [p, setP] = useState(() => (id && PRES.data[String(id)]) || null);
   useEffect(() => {
-    if (!id) return;
-    let stop = false;
-    const load = () => api('/api/attendance/presence?ids=' + id).then(m => { if (!stop) setP(m[String(id)] || null); }).catch(() => {});
-    load(); const t = setInterval(load, 45000);
-    return () => { stop = true; clearInterval(t); };
+    if (!id) return undefined;
+    const fn = () => setP(PRES.data[String(id)] || null);
+    fn();
+    return presWatch(id, fn);
   }, [id]);
   if (!p) return null;
   return <span style={style}><PresenceBadge p={p} /></span>;

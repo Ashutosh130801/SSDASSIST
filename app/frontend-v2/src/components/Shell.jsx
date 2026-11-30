@@ -2,8 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Search, Sun, Moon, PanelLeftClose, PanelLeftOpen, Bell, LogOut, Repeat, Menu as MenuIcon, ChevronRight,
-  Command, Sparkles, Monitor, Layers3, Box, Palette, Printer, Download, Apple, MonitorDown, Compass, Check, Circle, Settings2, Puzzle,
+  Search, Sun, Moon, PanelLeftClose, PanelLeftOpen, Bell, LogOut, Repeat, Menu as MenuIcon, ChevronRight, Command, Sparkles, Monitor, Layers3, Box, Palette, Printer, Download, Apple, MonitorDown, Compass, Check, Circle, Settings2, Puzzle, LayoutTemplate,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { useClassic } from '../lib/classic.jsx';
@@ -67,14 +66,6 @@ export default function Shell({ edition, mode, onMode, palette, onPalette, secti
         </div>
         <div className="side-foot">
           <div className="by-ssd" title="SSD Enterprises"><BrandMark size={22} /><span className="txt">by SSD Enterprises</span></div>
-          <a className="nav-i" href="/" title="Back to the classic RecoverIQ">
-            <Monitor /><span className="lbl txt">Classic interface</span>
-          </a>
-          <button className="nav-i" onClick={() => setEdition(premium ? 'enterprise' : 'premium')} title="Switch between the Enterprise and Premium look">
-            <Sparkles /><span className="lbl txt">{premium ? 'Enterprise look' : 'Premium look'}</span>
-          </button>
-          <a className="nav-i" href="/v3/" title="Soft Clay template"><Layers3 /><span className="lbl txt">Try Soft Clay (v3)</span></a>
-          <a className="nav-i" href="/v4/" title="Spatial 3D template"><Box /><span className="lbl txt">Try Spatial 3D (v4)</span></a>
           <button className="nav-i" onClick={() => setCollapsed(c => !c)} aria-label="Collapse sidebar">
             {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}<span className="lbl txt">Collapse</span>
           </button>
@@ -100,6 +91,7 @@ export default function Shell({ edition, mode, onMode, palette, onPalette, secti
             {user && user.role === 'admin' && <button className={cx('icon-btn', currentId === 'services' && 'on')} title="Services — turn features on/off and set them up" onClick={() => go('services')}><Settings2 /></button>}
           </div>
           <span className="top-sep" />
+          <UiSwitch premium={premium} />
           <PalettePicker value={palette} onChange={onPalette} />
           <button className="icon-btn" aria-label="Toggle theme" title={mode === 'dark' ? 'Light mode' : 'Dark mode'} onClick={() => onMode(mode === 'dark' ? 'light' : 'dark')}>
             {mode === 'dark' ? <Sun /> : <Moon />}
@@ -168,6 +160,32 @@ export function Popover({ anchor, open, onClose, children, width, align = 'right
   }, [open, onClose, anchor]);
   if (!open || !pos) return null;
   return createPortal(<div ref={box} className="menu pop" data-v2-overlay style={{ position: 'fixed', zIndex: 70, width, ...pos }}>{children}</div>, document.body);
+}
+
+/** Interface switcher — one top-bar button instead of a list of links in the sidebar. */
+const UIS = [
+  ['classic', '/', Monitor, 'Classic interface', 'The original RecoverIQ'],
+  ['v2', '/v2/', Sparkles, 'Aurora Glass (v2)', 'Glass look · Enterprise / Premium'],
+  ['v3', '/v3/', Layers3, 'Soft Clay (v3)', 'Calm moulded surfaces'],
+  ['v4', '/v4/', Box, 'Spatial 3D (v4)', 'Depth and motion'],
+];
+function UiSwitch({ premium }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const cur = 'v2';
+  return (<>
+    <button ref={ref} className={cx('icon-btn', open && 'on')} title="Switch interface" aria-label="Switch interface" onClick={() => setOpen(o => !o)}><LayoutTemplate /></button>
+    <Popover anchor={ref} open={open} onClose={() => setOpen(false)} width={300}>
+      <div className="menu-h">Interface</div>
+      {UIS.map(([k, href, I, name, blurb]) => (
+        <a key={k} className={cx('ui-opt', cur === k && 'on')} href={cur === k ? undefined : href} onClick={cur === k ? (e) => { e.preventDefault(); setOpen(false); } : undefined}>
+          <span className="ui-ic"><I /></span><span className="grow"><b>{name}</b><small>{blurb}</small></span>{cur === k && <Check size={16} />}
+        </a>
+      ))}
+      {cur === 'v2' && <button className="ui-opt" onClick={() => { setOpen(false); setEdition(premium ? 'enterprise' : 'premium'); }}>
+        <span className="ui-ic"><Sparkles /></span><span className="grow"><b>{premium ? 'Enterprise look' : 'Premium look'}</b><small>Switch the Aurora Glass style</small></span></button>}
+    </Popover>
+  </>);
 }
 
 function PalettePicker({ value, onChange }) {

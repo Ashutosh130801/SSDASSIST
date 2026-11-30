@@ -596,3 +596,12 @@ table.t tbody tr:nth-child(n+11) { animation-delay: .22s; }
 .fm-tiles-street { filter: saturate(.85) contrast(.96) brightness(1.02); }
 [data-mode="dark"] .fm-tiles-street { filter: invert(1) hue-rotate(185deg) brightness(.92) contrast(.88) saturate(.55); }
 [data-mode="dark"] .leaflet-container { background: #0B1424; }
+
+/* interface switcher (top bar) */
+.ui-opt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: 10px; border: 0; background: none; color: var(--text); text-decoration: none; cursor: pointer; font: inherit; text-align: left; }
+.ui-opt:hover { background: rgba(127,127,127,.1); }
+.ui-opt.on { background: rgba(var(--t-accent, 37,99,235), .1); }
+.ui-opt b { display: block; font-size: 13.5px; }
+.ui-opt small { display: block; font-size: 11.5px; color: var(--text-2); }
+.ui-opt .ui-ic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: rgba(127,127,127,.1); flex: none; }
+.ui-opt .ui-ic svg { width: 17px; height: 17px; }

@@ -98,21 +98,72 @@ export function pinIcon(color, glyph = '') {
   });
 }
 
-/** Draw a route as a gradient polyline (older = faint → newer = strong). */
-export function gradientRoute(layer, pts, from, to) {
+/** Route colours — fixed (not theme-tinted) so the line always stands out from the map,
+ *  like ride-hailing / delivery apps: white halo → dark casing → bright core (older = lighter). */
+export const ROUTE = { halo: '#FFFFFF', casing: '#0B2A5B', from: '#7DB8FF', to: '#1A56DB', gap: '#F97316', stop: '#475569' };
+
+/** Draw a route. `breaks` = set of point indexes i where the hop (i-1 → i) is a GPS gap — the solid
+ *  line is not drawn across those (the gap gets its own dashed connector, see drawGaps). */
+export function gradientRoute(layer, pts, _from, _to, breaks) {
   if (!pts || pts.length < 2) return;
+  const runs = []; let cur = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    if (breaks && breaks.has(i)) { if (cur.length > 1) runs.push(cur); cur = [pts[i]]; } else cur.push(pts[i]);
+  }
+  if (cur.length > 1) runs.push(cur);
+  const base = { lineCap: 'round', lineJoin: 'round', interactive: false };
+  runs.forEach(r => L.polyline(r, { ...base, color: ROUTE.halo, weight: 12, opacity: .95 }).addTo(layer));
+  runs.forEach(r => L.polyline(r, { ...base, color: ROUTE.casing, weight: 8, opacity: 1 }).addTo(layer));
   const n = pts.length;
   const lerp = (a, b, t) => Math.round(a + (b - a) * t);
-  const hx = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  const A = hx(from), B = hx(to);
-  const step = Math.max(1, Math.floor(n / 60));
+  const hx = (h) => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16));
+  const A = hx(ROUTE.from), B = hx(ROUTE.to);
+  const step = Math.max(1, Math.floor(n / 80));
   for (let i = 0; i < n - 1; i += step) {
     const j = Math.min(n - 1, i + step);
+    let gap = false; if (breaks) for (let k = i + 1; k <= j; k++) if (breaks.has(k)) { gap = true; break; }
+    if (gap) continue;
     const t = i / (n - 1);
-    const col = `rgb(${lerp(A[0], B[0], t)},${lerp(A[1], B[1], t)},${lerp(A[2], B[2], t)})`;
-    L.polyline([pts[i], pts[j]], { color: col, weight: 5, opacity: .35 + .6 * t, lineCap: 'round' }).addTo(layer);
+    L.polyline(pts.slice(i, j + 1), { ...base, color: `rgb(${lerp(A[0], B[0], t)},${lerp(A[1], B[1], t)},${lerp(A[2], B[2], t)})`, weight: 4.5, opacity: 1 }).addTo(layer);
   }
-  L.polyline(pts, { color: '#fff', weight: 9, opacity: .35, lineCap: 'round' }).addTo(layer).bringToBack();
+}
+
+/** Find GPS gaps and stops in a route ([{latitude, longitude, created_at}], oldest first).
+ *  gap  = no fix for ≥ minSec AND the officer reappeared ≥ minM away (signal lost / phone off while moving)
+ *  stop = no movement for ≥ minSec (stayed at one place). */
+export function routeBreaks(route, minSec = 300, minM = 150) {
+  const gaps = [], stops = [], breaks = new Set();
+  for (let i = 1; i < (route || []).length; i++) {
+    const p = route[i - 1], q = route[i];
+    const t1 = parseTs(p.created_at), t2 = parseTs(q.created_at);
+    if (!t1 || !t2) continue;
+    const sec = (t2 - t1) / 1000;
+    if (sec < minSec) continue;
+    const m = kmBetween([p.latitude, p.longitude], [q.latitude, q.longitude]) * 1000;
+    const rec = { i, a: [p.latitude, p.longitude], b: [q.latitude, q.longitude], from: p.created_at, to: q.created_at, mins: Math.round(sec / 60), m: Math.round(m) };
+    if (m >= minM) { gaps.push(rec); breaks.add(i); } else stops.push(rec);
+  }
+  return { gaps, stops, breaks };
+}
+
+const dur = (mins) => (mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`);
+
+/** Dashed orange connector for each gap + a grey "P" marker for each stop, with times on hover/click. */
+export function drawGaps(layer, { gaps, stops }) {
+  gaps.forEach(g => {
+    const tip = `<b>GPS gap</b> · ${hhmm(g.from)} → ${hhmm(g.to)}<br>${dur(g.mins)} without location · ${g.m >= 1000 ? (g.m / 1000).toFixed(1) + ' km' : g.m + ' m'} apart`;
+    L.polyline([g.a, g.b], { color: '#FFFFFF', weight: 7, opacity: .9, lineCap: 'round', interactive: false }).addTo(layer);
+    L.polyline([g.a, g.b], { color: ROUTE.gap, weight: 4, opacity: 1, dashArray: '1 9', lineCap: 'round' })
+      .bindTooltip(tip, { sticky: true, className: 'fm-tt' }).addTo(layer);
+    const mid = [(g.a[0] + g.b[0]) / 2, (g.a[1] + g.b[1]) / 2];
+    L.marker(mid, { icon: L.divIcon({ className: 'fm-gap-wrap', iconSize: [22, 22], iconAnchor: [11, 11], html: '<div class="fm-gap">!</div>' }) })
+      .bindTooltip(tip, { className: 'fm-tt', direction: 'top' }).addTo(layer);
+  });
+  stops.forEach(s => {
+    if (s.mins < 10) return;                       // only meaningful halts
+    L.marker(s.a, { icon: L.divIcon({ className: 'fm-dot-wrap', iconSize: [20, 20], iconAnchor: [10, 10], html: '<div class="fm-stop">P</div>' }) })
+      .bindTooltip(`<b>Stopped ${dur(s.mins)}</b><br>${hhmm(s.from)} → ${hhmm(s.to)}`, { className: 'fm-tt', direction: 'top' }).addTo(layer);
+  });
 }
 
 export function kmBetween(a, b) {

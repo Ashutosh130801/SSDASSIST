@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom';
 import {
   Search, Satellite, Map as MapIcon, Crosshair, RefreshCw, X, Phone, MessageCircle, Play, Pause, Route as RouteIcon,
   Footprints, Clock, Navigation, SlidersHorizontal, Users, Radio, MoonStar, CalendarDays, Camera, IndianRupee, Layers,
+  PanelLeftClose, PanelLeftOpen, Minimize2, Maximize2, ShieldCheck, AlertTriangle, ExternalLink,
 } from 'lucide-react';
 import { api, qs } from '../lib/api.js';
 import { istToday, num, inr, fmtTime } from '../lib/format.js';
-import { L, baseLayer, INDIA, statusOf, STATUS, ago, agentIcon, dotIcon, pinIcon, gradientRoute, hhmm, pointPopup } from '../lib/map.js';
+import { L, baseLayer, INDIA, statusOf, STATUS, ago, agentIcon, dotIcon, pinIcon, gradientRoute, hhmm, pointPopup, routeBreaks, drawGaps, ROUTE } from '../lib/map.js';
+import { Modal } from '../modules/kit.jsx';
 import { useClassic } from '../lib/classic.jsx';
 import { CountUp } from '../components/fx.jsx';
 import { FieldToolButtons, dayVisitsExcel } from './FieldTools.jsx';
@@ -28,6 +30,8 @@ export default function FieldMap() {
   const [branch, setBranch] = useState('');
   const [sel, setSel] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(() => { try { return localStorage.getItem('riq_fm_panel') !== '0'; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem('riq_fm_panel', panelOpen ? '1' : '0'); } catch { /* ignore */ } }, [panelOpen]);
   const isToday = date === istToday();
   const mode = document.documentElement.dataset.mode;
 
@@ -89,22 +93,24 @@ export default function FieldMap() {
         .bindTooltip(`<b>${a.name}</b><br>${STATUS[a.status].label} · ${ago(a.seen)}`, { direction: 'top', offset: [0, -44], className: 'fm-tt' })
         .addTo(g);
     });
-    if (!fitted.current && pts.length) { map.current.fitBounds(pts, { paddingTopLeft: [380, 80], paddingBottomRight: [60, 60], maxZoom: 15 }); fitted.current = true; }
-  }, [shown, sel]);
+    if (!fitted.current && pts.length) { map.current.fitBounds(pts, { paddingTopLeft: [panelOpen ? 380 : 40, 80], paddingBottomRight: [60, 60], maxZoom: 15 }); fitted.current = true; }
+  }, [shown, sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fitAll = () => { const pts = shown.filter(a => a.pos).map(a => a.pos); if (pts.length) map.current.flyToBounds(pts, { paddingTopLeft: [380, 80], paddingBottomRight: [60, 60], maxZoom: 15, duration: .8 }); };
+  const fitAll = () => { const pts = shown.filter(a => a.pos).map(a => a.pos); if (pts.length) map.current.flyToBounds(pts, { paddingTopLeft: [panelOpen ? 380 : 40, 80], paddingBottomRight: [60, 60], maxZoom: 15, duration: .8 }); };
   const selected = agents.find(a => a.id === sel) || null;
 
   return (
-    <div className="fm-wrap rise">
+    <div className={'fm-wrap rise' + (panelOpen ? '' : ' fm-nopanel')}>
       <div ref={box} className="fm-map" />
 
       {/* Roster panel */}
-      <aside className="fm-panel">
+      {!panelOpen && <button className="fm-reopen" onClick={() => setPanelOpen(true)} title="Show field force list"><PanelLeftOpen size={16} /><b>Field force</b><span className="fm-st live">{counts.live || 0} live</span></button>}
+      <aside className={'fm-panel' + (panelOpen ? '' : ' fm-hide')}>
         <div className="fm-head">
           <div className="row" style={{ gap: 8 }}><Radio size={16} className="fm-live-ic" /><b>Field force</b>
             <span className="grow" />
-            <button className="icon-btn" title="Refresh" onClick={load}><RefreshCw className={busy ? 'spin' : ''} /></button></div>
+            <button className="icon-btn" title="Refresh" onClick={load}><RefreshCw className={busy ? 'spin' : ''} /></button>
+            <button className="icon-btn" title="Hide list (see the full map)" onClick={() => setPanelOpen(false)}><PanelLeftClose /></button></div>
           <div className="fm-kpis">
             <div className="fm-k live"><b><CountUp value={counts.live || 0} /></b><span>Live</span></div>
             <div className="fm-k idle"><b><CountUp value={counts.idle || 0} /></b><span>Idle</span></div>
@@ -151,15 +157,16 @@ export default function FieldMap() {
       </div>
       <div className="fm-legend">
         {Object.entries(STATUS).map(([k, s]) => <span key={k}><i style={{ background: s.color }} />{s.label}</span>)}
-        <span className="faint">{isToday ? 'auto-refresh 15 s' : 'history · ' + date}</span>
+        <span className="fm-lg-route"><i />Route</span><span className="fm-lg-gap"><i />GPS gap</span><span className="fm-lg-stop"><i>P</i>Stop</span>
+        <span className="faint">{isToday ? 'auto-refresh 5 s' : 'history · ' + date}</span>
       </div>
 
-      {selected && <AgentDetail key={selected.id + date} a={selected} date={date} map={map} layers={layers} onClose={() => setSel(null)} />}
+      {selected && <AgentDetail key={selected.id + date} a={selected} date={date} map={map} layers={layers} panelOpen={panelOpen} onClose={() => setSel(null)} />}
     </div>
   );
 }
 
-function AgentDetail({ a, date, map, layers, onClose }) {
+function AgentDetail({ a, date, map, layers, panelOpen, onClose }) {
   const classic = useClassic();
   const [tab, setTab] = useState('route');
   const [route, setRoute] = useState(null);
@@ -169,6 +176,9 @@ function AgentDetail({ a, date, map, layers, onClose }) {
   const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [snap, setSnap] = useState(null);          // road-snapped route (Mapbox Map Matching)
+  const [full, setFull] = useState({});            // full visit report fields by visit id
+  const [rep, setRep] = useState(null);            // visit whose full report is open
+  const [mini, setMini] = useState(false);         // detail card minimised to a pill
   const [onRoads, setOnRoads] = useState(() => { try { return localStorage.getItem('riq_fm_roads') !== '0'; } catch { return true; } });
   useEffect(() => { try { localStorage.setItem('riq_fm_roads', onRoads ? '1' : '0'); } catch { /* ignore */ } }, [onRoads]);
 
@@ -179,9 +189,13 @@ function AgentDetail({ a, date, map, layers, onClose }) {
     setSnap(null);
     api(`/api/tracking/officer/${a.id}/route-snapped` + qs({ date: day })).then(setSnap).catch(() => setSnap(null));
     api(`/api/attendance/user/${a.id}/visits` + qs({ date: day })).then(v => setVisits((v && v.visits) || [])).catch(() => setVisits([]));
+    setFull({});
+    api(`/api/visits/officer/${a.id}/day` + qs({ date: day })).then(d => setFull(Object.fromEntries(((d && d.visits) || []).map(x => [x.id, x])))).catch(() => {});
   }, [a.id, day]);
 
   const pts = useMemo(() => (route || []).map(p => [p.latitude, p.longitude]), [route]);
+  const brk = useMemo(() => routeBreaks(route || []), [route]);
+  const openRep = (v) => setRep({ ...v, ...(full[v.id] || {}) });
   const km = useMemo(() => { let s = 0; for (let i = 1; i < pts.length; i++) { const [x1, y1] = pts[i - 1], [x2, y2] = pts[i]; const R = 6371, d = Math.PI / 180; const h = Math.sin((x2 - x1) * d / 2) ** 2 + Math.cos(x1 * d) * Math.cos(x2 * d) * Math.sin((y2 - y1) * d / 2) ** 2; s += 2 * R * Math.asin(Math.sqrt(h)); } return s; }, [pts]);
 
   /* draw route + visits */
@@ -192,10 +206,11 @@ function AgentDetail({ a, date, map, layers, onClose }) {
       if (roads) {
         // Drawn on the actual roads; parts Mapbox couldn't match stay as thin dashed raw GPS.
         snap.segments.forEach(sg => {
-          if (sg.snapped) gradientRoute(rl, sg.coords, cssVar('--chart-2') || '#0EA5E9', cssVar('--chart-1') || '#2563EB');
-          else L.polyline(sg.coords, { color: cssVar('--chart-1') || '#2563EB', weight: 3, opacity: .55, dashArray: '6 6' }).addTo(rl);
+          if (sg.snapped) gradientRoute(rl, sg.coords);
+          else { L.polyline(sg.coords, { color: '#fff', weight: 8, opacity: .9, lineCap: 'round', interactive: false }).addTo(rl); L.polyline(sg.coords, { color: ROUTE.casing, weight: 4, opacity: .9, dashArray: '8 7', lineCap: 'round', interactive: false }).addTo(rl); }
         });
-      } else gradientRoute(rl, pts, cssVar('--chart-2') || '#0EA5E9', cssVar('--chart-1') || '#2563EB');
+      } else gradientRoute(rl, pts, null, null, brk.breaks);
+      drawGaps(rl, brk);
       // Click anywhere on the route → the nearest recorded point's time + coordinates.
       const hitLine = L.polyline(pts, { color: '#000', opacity: 0, weight: 18 }).addTo(rl);
       hitLine.on('click', (e) => {
@@ -206,16 +221,17 @@ function AgentDetail({ a, date, map, layers, onClose }) {
       });
       L.marker(pts[0], { icon: dotIcon('#10B981', 'S', 'start') }).bindTooltip('Start · ' + hhmm(route[0].created_at), { className: 'fm-tt' }).addTo(rl);
       L.marker(pts[pts.length - 1], { icon: dotIcon('#EF4444', 'E', 'end') }).bindTooltip('Last · ' + hhmm(route[route.length - 1].created_at), { className: 'fm-tt' }).addTo(rl);
-      map.current.flyToBounds(pts, { paddingTopLeft: [380, 90], paddingBottomRight: [400, 60], maxZoom: 16, duration: .8 });
+      map.current.flyToBounds(pts, { paddingTopLeft: [panelOpen ? 380 : 40, 90], paddingBottomRight: [mini ? 40 : 400, 60], maxZoom: 16, duration: .8 });
     } else if (a.pos) map.current.flyTo(a.pos, 15, { duration: .6 });
     (visits || []).forEach(v => {
       if (v.lat == null) return;
-      L.marker([v.lat, v.lng], { icon: pinIcon(v.paid ? '#10B981' : '#2563EB', v.paid ? '₹' : '•') })
-        .bindPopup(`<div class="fm-pop">${v.photo ? `<img src="${v.photo}" />` : ''}<b>${v.case_label || 'Visit'}</b><div>${v.disposition || ''} · ${hhmm(v.at)}</div>${v.paid ? `<div class="paid">Collected ${inr(v.amount)}</div>` : ''}${v.note ? `<div class="note">${String(v.note).slice(0, 140)}</div>` : ''}</div>`, { maxWidth: 260 })
+      L.marker([v.lat, v.lng], { icon: pinIcon(v.paid ? '#10B981' : '#2563EB', v.paid ? '₹' : '•'), riseOnHover: true })
+        .bindTooltip(`<b>${(v.case_label || 'Visit').split(' · ')[0]}</b><br>${hhmm(v.at)} · ${v.disposition || '—'}<br><span style="opacity:.7">click for full report</span>`, { className: 'fm-tt', direction: 'top', offset: [0, -34] })
+        .on('click', () => openRep(v))
         .addTo(vl);
     });
     return () => { rl.clearLayers(); vl.clearLayers(); layers.current.play.clearLayers(); };
-  }, [pts, visits, snap, onRoads]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pts, visits, snap, onRoads, full, brk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* playback */
   useEffect(() => {
@@ -229,7 +245,16 @@ function AgentDetail({ a, date, map, layers, onClose }) {
   }, [playing, pts.length]);
 
   const tel = a.phone ? String(a.phone).replace(/[^0-9+]/g, '') : '';
-  return (
+  const report = rep && <VisitReport v={rep} officer={a.name} onClose={() => setRep(null)} classic={classic}
+    onLocate={() => { if (rep.lat != null) map.current.flyTo([rep.lat, rep.lng], 17, { duration: .6 }); setRep(null); }} />;
+  if (mini) return (<>
+    <button className="fm-mini" onClick={() => setMini(false)} title="Expand details">
+      <span className={'fm-av-sm ' + a.status}>{String(a.name || '?').split(' ').map(w => w[0]).slice(0, 2).join('')}</span>
+      <span style={{ textAlign: 'left', minWidth: 0 }}><b>{a.name}</b><span className="fm-s">{(onRoads && snap && snap.snapped_km != null ? snap.snapped_km : km).toFixed(1)} km · {visits ? visits.length : 0} visits{brk.gaps.length ? ` · ${brk.gaps.length} gap${brk.gaps.length > 1 ? 's' : ''}` : ''}</span></span>
+      <Maximize2 size={15} />
+      <span className="fm-mini-x" role="button" title="Close" onClick={(e) => { e.stopPropagation(); onClose(); }}><X size={14} /></span>
+    </button>{report}</>);
+  return (<>
     <aside className="fm-detail">
       <div className="row" style={{ gap: 12, alignItems: 'flex-start' }}>
         <span className={'fm-av-lg ' + a.status}>{String(a.name || '?').split(' ').map(w => w[0]).slice(0, 2).join('')}</span>
@@ -242,6 +267,7 @@ function AgentDetail({ a, date, map, layers, onClose }) {
             {a.checked_in === false && <span className="pill warn">Not checked in</span>}
           </div>
         </div>
+        <button className="icon-btn" onClick={() => setMini(true)} title="Minimise (see the map)" aria-label="Minimise"><Minimize2 /></button>
         <button className="icon-btn" onClick={onClose} aria-label="Close"><X /></button>
       </div>
 
@@ -280,6 +306,12 @@ function AgentDetail({ a, date, map, layers, onClose }) {
             <button className="btn primary sm" onClick={() => { if (idx >= pts.length - 1) setIdx(0); setPlaying(p => !p); }}>{playing ? <Pause /> : <Play />}{playing ? 'Pause' : 'Replay day'}</button>
             <span className="faint" style={{ fontSize: 12 }}>{route[Math.min(idx, route.length - 1)] ? hhmm(route[Math.min(idx, route.length - 1)].created_at) : ''} · {num(pts.length)} points</span>
           </div>
+          {(brk.gaps.length > 0 || brk.stops.some(x => x.mins >= 10)) && <div className="fm-gaps">
+            {brk.gaps.map((g, k) => <button key={'g' + k} className="fm-gap-row" onClick={() => map.current.flyToBounds([g.a, g.b], { padding: [80, 80], maxZoom: 17, duration: .6 })}>
+              <AlertTriangle size={13} /><b>GPS gap</b><span>{hhmm(g.from)} → {hhmm(g.to)} · {g.mins} min · {g.m >= 1000 ? (g.m / 1000).toFixed(1) + ' km' : g.m + ' m'}</span></button>)}
+            {brk.stops.filter(x => x.mins >= 10).map((g, k) => <button key={'s' + k} className="fm-gap-row stop" onClick={() => map.current.flyTo(g.a, 17, { duration: .6 })}>
+              <i>P</i><b>Stopped</b><span>{hhmm(g.from)} → {hhmm(g.to)} · {g.mins} min</span></button>)}
+          </div>}
           <input className="fm-range" type="range" min={0} max={pts.length - 1} value={idx} onChange={e => { setPlaying(false); setIdx(Number(e.target.value)); }} />
         </>}
       </div>}
@@ -289,7 +321,7 @@ function AgentDetail({ a, date, map, layers, onClose }) {
         {visits === null && <div className="skel" style={{ height: 70 }} />}
         {visits && !visits.length && <div className="faint" style={{ fontSize: 13 }}>No visits logged this day.</div>}
         {(visits || []).map(v => (
-          <button key={v.id} className="fm-visit" onClick={() => { if (v.lat != null) map.current.flyTo([v.lat, v.lng], 17, { duration: .6 }); }}>
+          <button key={v.id} className="fm-visit" onClick={() => { if (v.lat != null) map.current.flyTo([v.lat, v.lng], 17, { duration: .6 }); openRep(v); }}>
             {v.photo ? <img src={v.photo} alt="" /> : <span className="fm-noimg"><Camera size={16} /></span>}
             <span className="grow" style={{ minWidth: 0, textAlign: 'left' }}>
               <span className="fm-n">{v.case_label || 'Visit'}</span>
@@ -300,6 +332,50 @@ function AgentDetail({ a, date, map, layers, onClose }) {
           </button>
         ))}
       </div>}
-    </aside>
+    </aside>{report}</>
+  );
+}
+
+const TRUST = { ok: ['Verified', 'good'], check: ['Check', 'warn'], suspicious: ['Suspicious', 'bad'] };
+const SLOT = { 1: 'Address 1', 2: 'Address 2', 3: 'Address 3', '1': 'Address 1', '2': 'Address 2', '3': 'Address 3', new: 'New address' };
+
+/** Full visit report — same details as the classic Field Tracking visit popup. */
+function VisitReport({ v, officer, onClose, onLocate, classic }) {
+  const Row = ({ k, children, tone }) => <div className="fm-rep-row"><span>{k}</span><b className={tone ? 'tone-' + tone : ''}>{children}</b></div>;
+  const tr = v.trust && TRUST[v.trust];
+  const reasons = (v.trust_reasons || []).filter(r => r && r.sev !== 'info');
+  const amount = (x) => '₹' + (Number(x) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const name = v.customer || (v.case_label || '').split(' · ')[0] || '—';
+  return (
+    <Modal open onClose={onClose} width={480} title={'Visit — ' + name} sub={[officer, v.time || hhmm(v.at)].filter(Boolean).join(' · ')}
+      footer={<>
+        {v.lat != null && <button className="btn ghost sm" onClick={onLocate}><Crosshair />Show on map</button>}
+        {v.lat != null && <a className="btn ghost sm" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${v.lat},${v.lng}`}><ExternalLink />Google Maps</a>}
+        <span className="grow" />
+        {v.case_id && classic.api && <button className="btn primary sm" onClick={() => { classic.api.openCase(v.case_id); onClose(); }}>Open full case</button>}
+      </>}>
+      <div className="fm-rep">
+        <Row k="Time">{v.time || hhmm(v.at)}</Row>
+        <Row k="Account"><span className="mono">{v.account || '—'}</span></Row>
+        <Row k="Bank / Product">{[v.bank, v.product].filter(Boolean).join(' · ') || '—'}</Row>
+        {v.phone && <Row k="Phone"><span className="mono">{v.phone}</span></Row>}
+        <Row k="Disposition">{v.disposition || '—'}</Row>
+        {v.paid && <Row k="Payment" tone="good">{amount(v.amount)}{v.norm_stab ? ' · ' + v.norm_stab : ''}</Row>}
+        {v.person_moved && <Row k="Flag" tone="warn">Person moved</Row>}
+        {v.address_slot && <Row k="Visited">{SLOT[v.address_slot] || v.address_slot}</Row>}
+        {v.distance_m != null && <Row k="Distance from address" tone={v.off_location ? 'bad' : ''}>{Math.round(v.distance_m)} m</Row>}
+        {v.gps_accuracy != null && <Row k="GPS accuracy">±{Math.round(v.gps_accuracy)} m</Row>}
+        {v.address && <div className="fm-rep-addr"><span>Case address</span>{v.address}</div>}
+        {tr && <div className={'fm-rep-trust tone-' + tr[1]}>
+          {tr[1] === 'good' ? <ShieldCheck size={15} /> : <AlertTriangle size={15} />}<b>{tr[0]}</b>
+          {v.review_status && <span>· {v.review_status === 'fake' ? 'marked fake' : 'reviewed ✓'}</span>}
+          {reasons.length > 0 && <ul>{reasons.map((r, i) => <li key={i}>{r.text}</li>)}</ul>}
+        </div>}
+        {v.note && <div className="fm-rep-note"><span>Log submitted</span>{v.note}</div>}
+        {v.photo && <a href={v.photo} target="_blank" rel="noreferrer"><img className="fm-rep-img" src={v.photo} alt="Visit photo" /></a>}
+        {v.payment_photo && <div className="fm-rep-note"><span>Payment screenshot</span>
+          <a href={v.payment_photo} target="_blank" rel="noreferrer"><img className="fm-rep-img" src={v.payment_photo} alt="Payment screenshot" /></a></div>}
+      </div>
+    </Modal>
   );
 }
