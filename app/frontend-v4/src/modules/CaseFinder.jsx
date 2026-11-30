@@ -22,7 +22,7 @@ const PRESETS = [
   ['No FOS allocated', { field: 'fos_assigned', op: 'eq', value: 'false' }],
   ['Unpaid', { field: 'paid_status', op: 'neq', value: 'PAID' }],
 ];
-const blankRow = () => ({ field: 'enr', op: 'lt', value: '', value2: '' });
+const blankRow = () => ({ field: 'enr', op: 'lt', value: '', value2: '', on: true });
 
 export default function CaseFinder({ open, onClose, monthBucket = 'current', initialPortfolio }) {
   const toast = useToast();
@@ -30,7 +30,7 @@ export default function CaseFinder({ open, onClose, monthBucket = 'current', ini
   const [mb, setMb] = useState(monthBucket || 'current');
   const [meta, setMeta] = useState(null);
   const [ports, setPorts] = useState(initialPortfolio ? [initialPortfolio] : []);
-  const [rows, setRows] = useState([blankRow()]);
+  const [rows, setRows] = useState([]);          // no filter by default → all cases
   const [match, setMatch] = useState('all');
   const [res, setRes] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -47,7 +47,7 @@ export default function CaseFinder({ open, onClose, monthBucket = 'current', ini
 
   const fmap = useMemo(() => Object.fromEntries(((meta && meta.fields) || []).map(f => [f.key, f])), [meta]);
   const typeOf = (k) => (fmap[k] && fmap[k].type) || (k === 'fos_assigned' || k === 'caller_assigned' ? 'bool' : 'num');
-  const ready = rows.filter(r => r.field && r.op && (['blank', 'notblank'].includes(r.op) || String(r.value).trim() !== ''));
+  const ready = rows.filter(r => r.on !== false && r.field && r.op && (['blank', 'notblank'].includes(r.op) || String(r.value).trim() !== ''));
   const body = (extra = {}) => ({
     month_bucket: mb, match, sort,
     portfolios: pick ? [pick] : ports,
@@ -88,7 +88,7 @@ export default function CaseFinder({ open, onClose, monthBucket = 'current', ini
     }
     return n;
   }));
-  const addPreset = (p) => setRows(rs => [...rs.filter(r => String(r.value).trim() !== '' || ['blank', 'notblank'].includes(r.op)), { value2: '', ...p }]);
+  const addPreset = (p) => setRows(rs => [...rs.filter(r => String(r.value).trim() !== '' || ['blank', 'notblank'].includes(r.op)), { value2: '', on: true, ...p }]);
 
   const groups = useMemo(() => {
     const fs = (meta && meta.fields) || [];
@@ -131,11 +131,15 @@ export default function CaseFinder({ open, onClose, monthBucket = 'current', ini
         </div>
 
         <div className="cf-rows">
+          {!rows.length && <div className="faint" style={{ fontSize: 13 }}>No filters — showing <b>all cases</b> of the month. Use <b>Add filter</b> or a quick-add button above.</div>}
           {rows.map((r, i) => {
             const f = fmap[r.field]; const t = typeOf(r.field);
+            const first = rows.findIndex(x => x.on !== false) === i;
             return (
-              <div key={i} className="cf-row">
-                <span className="cf-n">{i === 0 ? 'Where' : match === 'all' ? 'and' : 'or'}</span>
+              <div key={i} className={cx('cf-row', r.on === false && 'off')}>
+                <label className="cf-on" title={r.on === false ? 'Filter switched off — tick to use it' : 'Untick to switch this filter off without deleting it'}>
+                  <input type="checkbox" checked={r.on !== false} onChange={e => setRow(i, { on: e.target.checked })} /></label>
+                <span className="cf-n">{r.on === false ? 'off' : first ? 'Where' : match === 'all' ? 'and' : 'or'}</span>
                 <select className="select cf-field" value={r.field} onChange={e => setRow(i, { field: e.target.value })}>
                   {groups.map(([g, list]) => <optgroup key={g} label={g}>{list.map(x => <option key={x.key} value={x.key}>{x.label}{x.dup ? ' (file)' : ''}</option>)}</optgroup>)}
                   {!meta && <option value={r.field}>{r.field}</option>}
@@ -157,11 +161,14 @@ export default function CaseFinder({ open, onClose, monthBucket = 'current', ini
                   <input className="input cf-val" type={t === 'date' ? 'date' : 'text'} inputMode="decimal" placeholder="to" value={r.value2} onChange={e => setRow(i, { value2: e.target.value })} /></>}
                 {t === 'num' && r.value !== '' && !isNaN(Number(String(r.value).replace(/[₹,\s]/g, ''))) && <span className="faint cf-hint">{inr(Number(String(r.value).replace(/[₹,\s]/g, '')))}</span>}
                 <span className="grow" />
-                <button className="icon-btn" title="Remove filter" onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : [blankRow()])}><Trash2 /></button>
+                <button className="icon-btn" title="Remove filter" onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 /></button>
               </div>
             );
           })}
-          <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setRows([...rows, blankRow()])}><Plus />Add filter</button>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn sm" onClick={() => setRows([...rows, blankRow()])}><Plus />Add filter</button>
+            {rows.length > 0 && <button className="btn sm ghost" onClick={() => setRows([])}><X />Clear all filters</button>}
+          </div>
         </div>
 
         {err && <div className="card banner" style={{ color: 'var(--bad)' }}>{err}</div>}

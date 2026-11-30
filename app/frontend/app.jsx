@@ -2152,7 +2152,7 @@ function CaseFinderModal({ onClose, monthBucket, onOpenCase }) {
   const [mb, setMb] = useState(monthBucket || 'current');
   const [meta, setMeta] = useState(null);
   const [ports, setPorts] = useState([]);
-  const [rows, setRows] = useState([{ field: 'enr', op: 'lt', value: '', value2: '' }]);
+  const [rows, setRows] = useState([]);   // no filter by default → all cases
   const [match, setMatch] = useState('all');
   const [res, setRes] = useState(null);
   const [err, setErr] = useState('');
@@ -2163,7 +2163,7 @@ function CaseFinderModal({ onClose, monthBucket, onOpenCase }) {
   useEffect(() => { setMeta(null); api('/api/case-finder/fields?month_bucket=' + mb).then(setMeta).catch(e => setErr(e.message)); }, [mb]);
   const fmap = {}; ((meta && meta.fields) || []).forEach(f => { fmap[f.key] = f; });
   const typeOf = (k) => (fmap[k] && fmap[k].type) || (k === 'fos_assigned' || k === 'caller_assigned' ? 'bool' : 'num');
-  const ready = rows.filter(r => ['blank', 'notblank'].includes(r.op) || String(r.value).trim() !== '');
+  const ready = rows.filter(r => r.on !== false && (['blank', 'notblank'].includes(r.op) || String(r.value).trim() !== ''));
   const body = (extra) => Object.assign({ month_bucket: mb, match, sort, portfolios: pick ? [pick] : ports,
     filters: ready.map(r => ({ field: r.field, op: r.op, value: r.value, value2: r.value2 })), limit: 300, offset: 0 }, extra || {});
   const key = JSON.stringify(body());
@@ -2217,12 +2217,14 @@ function CaseFinderModal({ onClose, monthBucket, onOpenCase }) {
     </div>
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', margin: '10px 0' }}>
       <span className="muted" style={{ fontSize: 12 }}>Quick add:</span>
-      {CF_PRESETS.map(([l, p]) => <div key={l} className="chip" onClick={() => setRows(rows.filter(r => String(r.value).trim() !== '' || ['blank', 'notblank'].includes(r.op)).concat([Object.assign({ value2: '' }, p)]))}>{l}</div>)}
+      {CF_PRESETS.map(([l, p]) => <div key={l} className="chip" onClick={() => setRows(rows.filter(r => String(r.value).trim() !== '' || ['blank', 'notblank'].includes(r.op)).concat([Object.assign({ value2: '', on: true }, p)]))}>{l}</div>)}
     </div>
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 10, borderRadius: 12, background: 'rgba(127,127,127,.07)' }}>
-      {rows.map((r, i) => { const t = typeOf(r.field); const f = fmap[r.field];
-        return <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <span className="muted" style={{ width: 46, fontSize: 11.5, fontWeight: 700 }}>{i === 0 ? 'WHERE' : match === 'all' ? 'AND' : 'OR'}</span>
+      {!rows.length && <div className="muted" style={{ fontSize: 13 }}>No filters — showing <b>all cases</b> of the month. Use <b>＋ Add filter</b> or a quick-add button above.</div>}
+      {rows.map((r, i) => { const t = typeOf(r.field); const f = fmap[r.field]; const first = rows.findIndex(x => x.on !== false) === i;
+        return <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', opacity: r.on === false ? .5 : 1 }}>
+          <input type="checkbox" title="Untick to switch this filter off without deleting it" checked={r.on !== false} onChange={e => setRow(i, { on: e.target.checked })} />
+          <span className="muted" style={{ width: 46, fontSize: 11.5, fontWeight: 700 }}>{r.on === false ? 'OFF' : first ? 'WHERE' : match === 'all' ? 'AND' : 'OR'}</span>
           <select className="input" style={{ maxWidth: 260 }} value={r.field} onChange={e => setRow(i, { field: e.target.value })}>
             {groups.map(([g, list]) => <optgroup key={g} label={g}>{list.map(x => <option key={x.key} value={x.key}>{x.label}{x.dup ? ' (file)' : ''}</option>)}</optgroup>)}
             {!meta && <option value={r.field}>{r.field}</option>}
@@ -2238,9 +2240,10 @@ function CaseFinderModal({ onClose, monthBucket, onOpenCase }) {
           {r.op === 'between' && <><span className="muted">and</span><input className="input" type={t === 'date' ? 'date' : 'text'} style={{ maxWidth: 170 }} placeholder="to" value={r.value2} onChange={e => setRow(i, { value2: e.target.value })} /></>}
           {t === 'num' && r.value !== '' && !isNaN(Number(String(r.value).replace(/[₹,\s]/g, ''))) && <span className="muted" style={{ fontSize: 12 }}>{INR(Number(String(r.value).replace(/[₹,\s]/g, '')))}</span>}
           <span style={{ flex: 1 }} />
-          <button className="btn ghost sm" onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : [{ field: 'enr', op: 'lt', value: '', value2: '' }])}>🗑</button>
+          <button className="btn ghost sm" onClick={() => setRows(rows.filter((_, j) => j !== i))}>🗑</button>
         </div>; })}
-      <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setRows(rows.concat([{ field: 'enr', op: 'lt', value: '', value2: '' }]))}>＋ Add filter</button>
+      <div style={{ display: 'flex', gap: 8 }}><button className="btn sm" onClick={() => setRows(rows.concat([{ field: 'enr', op: 'lt', value: '', value2: '', on: true }]))}>＋ Add filter</button>
+        {rows.length > 0 && <button className="btn ghost sm" onClick={() => setRows([])}>✕ Clear all filters</button>}</div>
     </div>
     {err && <div style={{ color: 'var(--bad)', margin: '8px 0' }}>{err}</div>}
     {!res ? (!err && <Loader />) : <>

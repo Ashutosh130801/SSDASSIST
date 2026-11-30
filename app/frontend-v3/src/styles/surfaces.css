@@ -672,3 +672,7 @@ table.t tbody tr:nth-child(n+11) { animation-delay: .22s; }
 .cf-x { border: 0; background: none; cursor: pointer; padding: 0 0 0 4px; color: inherit; opacity: .7; }
 .cf tr.on td { background: rgba(var(--t-accent, 37,99,235), .1); }
 .cf th.click { cursor: pointer; user-select: none; }
+
+.cf-row.off { opacity: .5; }
+.cf-on { display: grid; place-items: center; width: 20px; cursor: pointer; }
+.cf-on input { width: 16px; height: 16px; accent-color: var(--accent, #2563EB); cursor: pointer; }
