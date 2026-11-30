@@ -2137,11 +2137,143 @@ function JointAllocateModal({ caseIds, onClose, onDone }) {
   );
 }
 
+/* ---- Case finder: count + list cases by ENR / STAB / any upload-file field, per portfolio ---- */
+const CF_OPS = {
+  num: [['lt', 'below (<)'], ['lte', 'up to (≤)'], ['gt', 'above (>)'], ['gte', 'at least (≥)'], ['between', 'between'], ['eq', 'equals'], ['neq', 'not equal'], ['blank', 'is blank'], ['notblank', 'is not blank']],
+  text: [['eq', 'is'], ['neq', 'is not'], ['in', 'is one of'], ['contains', 'contains'], ['notcontains', "doesn't contain"], ['starts', 'starts with'], ['blank', 'is blank'], ['notblank', 'is not blank']],
+  date: [['lt', 'before'], ['gt', 'after'], ['eq', 'on'], ['between', 'between'], ['blank', 'is blank'], ['notblank', 'is not blank']],
+  bool: [['eq', 'is']],
+};
+const CF_PRESETS = [['ENR below', { field: 'enr', op: 'lt', value: '' }], ['STAB below', { field: 'stab_amount', op: 'lt', value: '' }],
+  ['NORM below', { field: 'norm_amount', op: 'lt', value: '' }], ['TOS above', { field: 'total_outstanding', op: 'gt', value: '' }],
+  ['No FOS allocated', { field: 'fos_assigned', op: 'eq', value: 'false' }], ['Unpaid', { field: 'paid_status', op: 'neq', value: 'PAID' }]];
+function CaseFinderModal({ onClose, monthBucket, onOpenCase }) {
+  useBackClose(true, onClose);
+  const [mb, setMb] = useState(monthBucket || 'current');
+  const [meta, setMeta] = useState(null);
+  const [ports, setPorts] = useState([]);
+  const [rows, setRows] = useState([{ field: 'enr', op: 'lt', value: '', value2: '' }]);
+  const [match, setMatch] = useState('all');
+  const [res, setRes] = useState(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [pick, setPick] = useState('');
+  const [sort, setSort] = useState('-enr');
+  const seq = useRef(0);
+  useEffect(() => { setMeta(null); api('/api/case-finder/fields?month_bucket=' + mb).then(setMeta).catch(e => setErr(e.message)); }, [mb]);
+  const fmap = {}; ((meta && meta.fields) || []).forEach(f => { fmap[f.key] = f; });
+  const typeOf = (k) => (fmap[k] && fmap[k].type) || (k === 'fos_assigned' || k === 'caller_assigned' ? 'bool' : 'num');
+  const ready = rows.filter(r => ['blank', 'notblank'].includes(r.op) || String(r.value).trim() !== '');
+  const body = (extra) => Object.assign({ month_bucket: mb, match, sort, portfolios: pick ? [pick] : ports,
+    filters: ready.map(r => ({ field: r.field, op: r.op, value: r.value, value2: r.value2 })), limit: 300, offset: 0 }, extra || {});
+  const key = JSON.stringify(body());
+  useEffect(() => {
+    if (!meta) return undefined;
+    const t = setTimeout(async () => {
+      const my = ++seq.current; setBusy(true); setErr('');
+      try { const d = await api('/api/case-finder', { method: 'POST', body: body() }); if (my === seq.current) setRes(d); }
+      catch (e) { if (my === seq.current) setErr(e.message); } finally { if (my === seq.current) setBusy(false); }
+    }, 450);
+    return () => clearTimeout(t);
+  }, [key, meta]);
+  const setRow = (i, patch) => setRows(rs => rs.map((r, j) => {
+    if (j !== i) return r;
+    const n = Object.assign({}, r, patch);
+    if (patch.field && typeOf(patch.field) !== typeOf(r.field)) { const t = typeOf(patch.field); n.op = CF_OPS[t][0][0]; n.value = t === 'bool' ? 'true' : ''; n.value2 = ''; }
+    return n;
+  }));
+  const more = async () => { try { const d = await api('/api/case-finder', { method: 'POST', body: body({ offset: res.rows.length }) }); setRes(Object.assign({}, res, { rows: res.rows.concat(d.rows) })); } catch (e) { toast(e.message, 'err'); } };
+  const exportX = async () => {
+    toast('Preparing Excel…');
+    try {
+      const r = await fetch('/api/case-finder/export', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + store.t }, body: JSON.stringify(body()) });
+      if (!r.ok) { let m = 'Export failed'; try { m = (await r.json()).detail || m; } catch (e) {} throw new Error(m); }
+      await saveBlob('Case_finder_' + ((res && res.period) || mb) + '.xlsx', await r.blob());
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  const groups = [['Amounts', ((meta && meta.fields) || []).filter(f => f.source === 'case' && f.type === 'num')],
+    ['Case details', ((meta && meta.fields) || []).filter(f => f.source === 'case' && f.type !== 'num')],
+    ['From the upload files', ((meta && meta.fields) || []).filter(f => f.source === 'file')]].filter(g => g[1].length);
+  const T = res && res.total;
+  const num = (v) => Number(v || 0).toLocaleString('en-IN');
+  const sortBy = (k) => setSort(s => (s === '-' + k ? k : '-' + k));
+  const pl = (p) => p.replace('|', ' · ');
+  return <div className="modal-bg" onClick={onClose}><div className="modal glass" onClick={e => e.stopPropagation()} style={{ maxWidth: 1180, width: '97%', maxHeight: '94vh', overflow: 'auto' }}>
+    <div className="section-h"><h3>🔎 Case finder</h3>
+      <div style={{ display: 'flex', gap: 6 }}><button className="btn sm gold" disabled={!res || !T.count} onClick={exportX}>⬇ Excel (summary + cases)</button>
+        <button className="btn ghost sm" onClick={onClose}>✕</button></div></div>
+    <p className="muted" style={{ fontSize: 12.5, margin: '0 0 8px' }}>Count and list cases by ENR, STAB or any column from the portfolio upload files — per portfolio.</p>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      {[['current', 'This month'], ['next', 'Next month'], ['last', 'Last month']].map(([v, l]) =>
+        <div key={v} className={cx('chip', mb === v && 'on')} onClick={() => { setMb(v); setPorts([]); setPick(''); }}>{l}</div>)}
+      <span style={{ width: 10 }} />
+      <div className={cx('chip', match === 'all' && 'on')} onClick={() => setMatch('all')}>Match ALL</div>
+      <div className={cx('chip', match === 'any' && 'on')} onClick={() => setMatch('any')}>Match ANY</div>
+      <select className="input" style={{ maxWidth: 260 }} value="" onChange={e => { const v = e.target.value; if (v && ports.indexOf(v) < 0) setPorts(ports.concat([v])); }}>
+        <option value="">{ports.length ? '+ add portfolio' : 'All portfolios ▾'}</option>
+        {((meta && meta.portfolios) || []).map(p => { const k = p.bank + '|' + p.product; return <option key={k} value={k}>{p.bank} · {p.product} ({num(p.count)})</option>; })}
+      </select>
+      {ports.map(p => <span key={p} className="pill">{pl(p)} <a style={{ cursor: 'pointer' }} onClick={() => setPorts(ports.filter(x => x !== p))}>✕</a></span>)}
+    </div>
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', margin: '10px 0' }}>
+      <span className="muted" style={{ fontSize: 12 }}>Quick add:</span>
+      {CF_PRESETS.map(([l, p]) => <div key={l} className="chip" onClick={() => setRows(rows.filter(r => String(r.value).trim() !== '' || ['blank', 'notblank'].includes(r.op)).concat([Object.assign({ value2: '' }, p)]))}>{l}</div>)}
+    </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 10, borderRadius: 12, background: 'rgba(127,127,127,.07)' }}>
+      {rows.map((r, i) => { const t = typeOf(r.field); const f = fmap[r.field];
+        return <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="muted" style={{ width: 46, fontSize: 11.5, fontWeight: 700 }}>{i === 0 ? 'WHERE' : match === 'all' ? 'AND' : 'OR'}</span>
+          <select className="input" style={{ maxWidth: 260 }} value={r.field} onChange={e => setRow(i, { field: e.target.value })}>
+            {groups.map(([g, list]) => <optgroup key={g} label={g}>{list.map(x => <option key={x.key} value={x.key}>{x.label}{x.dup ? ' (file)' : ''}</option>)}</optgroup>)}
+            {!meta && <option value={r.field}>{r.field}</option>}
+          </select>
+          <select className="input" style={{ maxWidth: 160 }} value={r.op} onChange={e => setRow(i, { op: e.target.value })}>
+            {CF_OPS[t].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          {!['blank', 'notblank'].includes(r.op) && (t === 'bool'
+            ? <select className="input" style={{ maxWidth: 120 }} value={String(r.value)} onChange={e => setRow(i, { value: e.target.value })}><option value="true">Yes</option><option value="false">No</option></select>
+            : t === 'date' ? <input className="input" type="date" style={{ maxWidth: 170 }} value={r.value} onChange={e => setRow(i, { value: e.target.value })} />
+              : <><input className="input" style={{ maxWidth: 190 }} list={f && f.values ? 'cfc-' + i : undefined} placeholder={t === 'num' ? '₹ amount / number' : 'value'}
+                  value={r.value} onChange={e => setRow(i, { value: e.target.value })} />
+                {f && f.values && <datalist id={'cfc-' + i}>{f.values.map(v => <option key={v} value={v} />)}</datalist>}</>)}
+          {r.op === 'between' && <><span className="muted">and</span><input className="input" type={t === 'date' ? 'date' : 'text'} style={{ maxWidth: 170 }} placeholder="to" value={r.value2} onChange={e => setRow(i, { value2: e.target.value })} /></>}
+          {t === 'num' && r.value !== '' && !isNaN(Number(String(r.value).replace(/[₹,\s]/g, ''))) && <span className="muted" style={{ fontSize: 12 }}>{INR(Number(String(r.value).replace(/[₹,\s]/g, '')))}</span>}
+          <span style={{ flex: 1 }} />
+          <button className="btn ghost sm" onClick={() => setRows(rows.length > 1 ? rows.filter((_, j) => j !== i) : [{ field: 'enr', op: 'lt', value: '', value2: '' }])}>🗑</button>
+        </div>; })}
+      <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setRows(rows.concat([{ field: 'enr', op: 'lt', value: '', value2: '' }]))}>＋ Add filter</button>
+    </div>
+    {err && <div style={{ color: 'var(--bad)', margin: '8px 0' }}>{err}</div>}
+    {!res ? (!err && <Loader />) : <>
+      <div className="toolbar" style={{ margin: '12px 0 6px', flexWrap: 'wrap' }}>
+        <span>Cases <b>{num(T.count)}</b></span><span>ENR <b>{INR(T.enr)}</b></span><span>STAB <b>{INR(T.stab_amount)}</b></span>
+        <span>NORM <b>{INR(T.norm_amount)}</b></span><span>TOS <b>{INR(T.total_outstanding)}</b></span><span>Pending <b>{INR(T.pending_amount)}</b></span>
+        {busy && <span className="muted">updating…</span>}</div>
+      <div className="muted" style={{ fontSize: 12, margin: '4px 0' }}><b>By portfolio</b> — click one to list only its cases {pick && <a style={{ cursor: 'pointer' }} onClick={() => setPick('')}>· show all ✕</a>}</div>
+      <div className="tablewrap" style={{ maxHeight: 240, overflow: 'auto' }}><table><thead><tr><th>Bank</th><th>Product</th><th>Cases</th><th>ENR</th><th>STAB</th><th>NORM</th><th>TOS</th><th>Pending</th></tr></thead>
+        <tbody>{res.portfolios.map(g => { const k = g.bank + '|' + g.product; return <tr key={k} style={{ cursor: 'pointer', background: pick === k ? 'rgba(37,99,235,.1)' : undefined }} onClick={() => setPick(pick === k ? '' : k)}>
+          <td><b>{g.bank}</b></td><td>{g.product}</td><td><b>{num(g.count)}</b></td><td className="mono">{INR(g.enr)}</td><td className="mono">{INR(g.stab_amount)}</td>
+          <td className="mono">{INR(g.norm_amount)}</td><td className="mono">{INR(g.total_outstanding)}</td><td className="mono">{INR(g.pending_amount)}</td></tr>; })}</tbody></table>
+        {!res.portfolios.length && <div className="muted" style={{ padding: 12 }}>No cases match.</div>}</div>
+      <div className="muted" style={{ fontSize: 12, margin: '10px 0 4px' }}><b>Cases</b> — {num(res.rows.length)} of {num(T.count)} · click a row to open the case</div>
+      <div className="tablewrap" style={{ maxHeight: 400, overflow: 'auto' }}><table style={{ fontSize: 12.5 }}><thead><tr>
+        <th style={{ cursor: 'pointer' }} onClick={() => sortBy('customer')}>Customer ⇅</th><th>Account</th><th>Portfolio</th><th>Location</th><th>Bkt / Cyc</th>
+        <th style={{ cursor: 'pointer' }} onClick={() => sortBy('enr')}>ENR ⇅</th><th style={{ cursor: 'pointer' }} onClick={() => sortBy('stab')}>STAB ⇅</th>
+        <th style={{ cursor: 'pointer' }} onClick={() => sortBy('norm')}>NORM ⇅</th><th style={{ cursor: 'pointer' }} onClick={() => sortBy('tos')}>TOS ⇅</th><th>Status</th><th>FOS</th><th>Caller</th></tr></thead>
+        <tbody>{res.rows.map(c => <tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => onOpenCase && onOpenCase(c.id)}>
+          <td><b>{c.customer || '—'}</b></td><td className="mono">{c.account || '—'}</td><td>{c.bank} · {c.product}</td><td>{c.branch || '—'}</td>
+          <td>{[c.bucket, c.cycle].filter(Boolean).join(' / ') || '—'}</td><td className="mono">{INR(c.enr)}</td><td className="mono">{INR(c.stab)}</td>
+          <td className="mono">{INR(c.norm)}</td><td className="mono">{INR(c.tos)}</td><td>{c.paid_status || c.disposition || '—'}</td><td>{c.fos || '—'}</td><td>{c.caller || '—'}</td></tr>)}</tbody></table></div>
+      {res.rows.length < T.count && <div style={{ textAlign: 'center', marginTop: 8 }}><button className="btn sm" onClick={more}>Load more ({num(T.count - res.rows.length)} left)</button></div>}
+    </>}
+  </div></div>;
+}
+
 function CasesView({ user }) {
   const canUpload = user.role === 'admin' || user.role === 'backend' || user.role === 'headoffice';
   const canDpr = ['admin', 'headoffice', 'backend', 'manager', 'teamlead'].includes(user.role);
   const [dprOpen, setDprOpen] = useState(false);
   const [viciPush, setViciPush] = useState(false);
+  const [finderOpen, setFinderOpen] = useState(false);
   const canReassign = ['admin', 'manager', 'teamlead', 'headoffice'].includes(user.role);
   const [reassignOpen, setReassignOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
@@ -2322,6 +2454,9 @@ function CasesView({ user }) {
         <CorrectColumnsButton />
         <RelinkAllocationButton />
         {canUpload && <button className="btn gold" onClick={() => setUpload(true)}>⬆ Upload</button>}
+        <button className="btn gold" title="Count + list cases by ENR, STAB or any upload-file field, per portfolio" onClick={() => setFinderOpen(true)}>🔎 Case finder</button>
+        {finderOpen && <CaseFinderModal monthBucket={monthB || 'current'} onClose={() => setFinderOpen(false)}
+          onOpenCase={async (id) => { try { setDrawer(await api('/api/cases/' + id)); } catch (e) { toast(e.message, 'err'); } }} />}
         <button className="btn" title="Every case of the selected month across ALL banks / products, full details, in one Excel"
           onClick={async () => { const m = monthB || 'current'; toast('Preparing the month Excel — large months can take a minute…');
             try { await download('/api/cases/month-export?month_bucket=' + m, 'All_cases_' + m + '.xlsx'); } catch (e) { toast(e.message || 'Download failed', 'err'); } }}>⬇ Month Excel (all portfolios)</button>

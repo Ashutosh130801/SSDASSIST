@@ -18,7 +18,7 @@ from .routers import (auth, users, cases, imports, visits, calls, tracking, anal
                       team, mis, feedback, reminders, audit_log, archive, catalog, manpower,
                       notifications, dpr, support, attendance, collab, integrations, payouts, payroll_extra, payroll, services_api,
                       compliance, paylinks, outreach, settlements, smart, notices, insights, billing, skiptrace, open_api,
-                      fos_reports, team_follow)
+                      fos_reports, team_follow, case_query)
 
 settings = get_settings()
 
@@ -765,7 +765,7 @@ for r in (auth, users, cases, imports, visits, calls, tracking, analytics, ai, d
           reminders, audit_log, archive, catalog, manpower, notifications, dpr, support,
           attendance, collab, integrations, payouts, payroll_extra, payroll, services_api,
           compliance, paylinks, outreach, settlements, smart, notices, insights, billing, skiptrace, open_api,
-          fos_reports, team_follow):
+          fos_reports, team_follow, case_query):
     app.include_router(r.router)
 app.include_router(paylinks.public)          # /pay/<token> customer page (gated by the Payments add-on)
 app.include_router(open_api.admin_router)    # /api/apikeys

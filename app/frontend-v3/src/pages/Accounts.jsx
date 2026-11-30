@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, ArrowLeft, Building2, Download, FileSpreadsheet, FolderKanban, Landmark, Lock, MapPin, Megaphone, PhoneForwarded,
-  Pencil, Plus, RotateCcw, Shuffle, Trash2, Undo2, Upload, Users2, Wand2, Wrench, X, Zap, Archive, LayoutGrid, List, Car, Tag, Repeat, Compass, Phone,
+  Pencil, Plus, RotateCcw, Shuffle, Trash2, Undo2, Upload, Users2, Wand2, Wrench, X, Zap, Archive, LayoutGrid, List, Car, Tag, Repeat, Compass, Phone, ListFilter,
 } from 'lucide-react';
 import { api, download } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
 import { inr, inrShort, num, cx, fmtDate, fmtTime } from '../lib/format.js';
 import { Card, Kpi, Pill, StatusPill, Empty, Skeleton, useLoad, useToast } from '../components/ui.jsx';
 import { ModuleHead, Chips, MultiSelect, Modal, Field, SearchBox, useLive, useClassicUI } from '../modules/kit.jsx';
+import CaseFinder from '../modules/CaseFinder.jsx';
 
 const MB = [['current', 'This month'], ['next', 'Next month'], ['last', 'Last month'], ['', 'All months']];
 const monthLbl = (p) => { if (!p || !/^\d{4}-\d{2}$/.test(p)) return p || ''; const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return M[parseInt(p.slice(5, 7), 10) - 1] + " '" + p.slice(2, 4); };
@@ -36,6 +37,7 @@ export default function Accounts() {
   const { user } = useAuth();
   const toast = useToast();
   const ui = useClassicUI();
+  const [finder, setFinder] = useState(false);
   const role = user.role;
   const canUpload = ['admin', 'backend', 'headoffice'].includes(role);
   const canDpr = ['admin', 'headoffice', 'backend', 'manager', 'teamlead'].includes(role);
@@ -131,6 +133,8 @@ export default function Accounts() {
 
   return (
     <>
+      {finder && <CaseFinder open onClose={() => setFinder(false)} monthBucket={mb || 'current'}
+        initialPortfolio={bank && product ? `${bank}|${product}` : undefined} />}
       <ModuleHead icon={FolderKanban} title="Accounts" sub="Every portfolio, month by month — banks, products, locations and cases">
         {canDpr && <button className="btn" onClick={() => ui.modal('DprModal', {}).then(reloadAll)}><Landmark />DPR update</button>}
         {canUpload && <button className="btn primary" onClick={() => ui.modal('UploadModal', {}).then(reloadAll)}><Upload />Upload</button>}
@@ -145,6 +149,8 @@ export default function Accounts() {
           </div>
           {mode !== 'removed' && <Chips value={mb} onChange={setMb} options={MB} />}
           <div className="grow" />
+          {mode !== 'removed' && <button className="btn sm primary" title="Count + list cases by ENR, STAB or any field from the upload files, per portfolio"
+            onClick={() => setFinder(true)}><ListFilter />Case finder</button>}
           {mode !== 'removed' && <button className="btn sm" title="Every case of the month across ALL banks / products, full details, in one Excel"
             onClick={async () => { const m = mb || 'current'; toast('Preparing the month Excel — large months can take a minute…');
               try { await download('/api/cases/month-export?month_bucket=' + m, 'All_cases_' + m + '.xlsx'); } catch (e) { toast(e.message, 'err'); } }}>

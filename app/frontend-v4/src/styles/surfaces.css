@@ -605,3 +605,18 @@ table.t tbody tr:nth-child(n+11) { animation-delay: .22s; }
 .ui-opt small { display: block; font-size: 11.5px; color: var(--text-2); }
 .ui-opt .ui-ic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: rgba(127,127,127,.1); flex: none; }
 .ui-opt .ui-ic svg { width: 17px; height: 17px; }
+
+/* Case finder */
+.cf { display: flex; flex-direction: column; gap: 12px; }
+.cf-presets { gap: 6px; align-items: center; }
+.cf-rows { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: rgba(127,127,127,.06); }
+.cf-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cf-n { width: 46px; font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; }
+.cf-field { min-width: 220px; max-width: 280px; }
+.cf-op { min-width: 140px; }
+.cf-val { width: 180px; }
+.cf-hint { font-size: 12px; }
+.cf-h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; margin-top: 4px; }
+.cf-x { border: 0; background: none; cursor: pointer; padding: 0 0 0 4px; color: inherit; opacity: .7; }
+.cf tr.on td { background: rgba(var(--t-accent, 37,99,235), .1); }
+.cf th.click { cursor: pointer; user-select: none; }
