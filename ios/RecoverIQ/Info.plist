@@ -37,6 +37,8 @@
 	<string>RecoverIQ tracks your route during duty hours, even when the phone is locked, so your field visits and distance are recorded. Choose "Always Allow".</string>
 	<key>NSLocationAlwaysUsageDescription</key>
 	<string>RecoverIQ tracks your route during duty hours, even when the phone is locked.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>RecoverIQ uses the phone's motion sensors to tell when you are walking, riding or stopped, so your route is drawn accurately and battery is saved while you are at a customer's place.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>RecoverIQ uses the camera for visit photos and check-in selfies.</string>
 	<key>NSMicrophoneUsageDescription</key>

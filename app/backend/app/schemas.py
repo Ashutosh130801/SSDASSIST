@@ -474,6 +474,14 @@ class PingCreate(BaseModel):
     speed: Optional[float] = None
     active_case_id: Optional[int] = None
     device_id: Optional[str] = None       # the posting device — must match today's check-in device
+    recorded_at: Optional[datetime] = None  # when the phone took the fix (offline points are sent later)
+    activity: Optional[str] = None          # phone motion sensor: still / walking / running / cycling / vehicle
+
+
+class PingBatch(BaseModel):
+    pings: list[PingCreate]
+    device_id: Optional[str] = None
+    sent_at: Optional[datetime] = None     # phone clock at upload time → corrects a wrong phone clock
 
 
 class PingOut(BaseModel):
@@ -485,6 +493,9 @@ class PingOut(BaseModel):
     accuracy: Optional[float]
     active_case_id: Optional[int]
     created_at: datetime
+    speed: Optional[float] = None
+    uploaded_late: Optional[bool] = None
+    activity: Optional[str] = None
 
 
 class OfficerLocation(BaseModel):
@@ -500,6 +511,10 @@ class OfficerLocation(BaseModel):
     checked_in: Optional[bool] = None          # did the officer check in today (any device)?
     checkin_device: Optional[str] = None       # the device the officer checked in from today
     checkin_platform: Optional[str] = None      # android / web
+    heading: Optional[float] = None             # direction of travel (0 = north, 90 = east); None = not moving
+    speed: Optional[float] = None               # m/s from the phone
+    activity: Optional[str] = None              # phone motion sensor: still / walking / vehicle …
+    moving: Optional[bool] = None
 
 
 # ---------- AI ----------

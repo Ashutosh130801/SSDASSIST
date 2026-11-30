@@ -133,3 +133,9 @@
 .leaflet-control-attribution { background: color-mix(in srgb, var(--surf) 80%, transparent) !important; color: var(--text-3) !important; }
 .leaflet-control-attribution a { color: var(--text-2) !important; }
 [data-mode="dark"] .leaflet-container { background: #1B212D; }
+
+/* live direction: arrow orbiting the avatar + scooter badge while moving */
+.fm-agent .fm-dir { position: absolute; z-index: 3; left: 50%; top: 20px; width: 0; height: 0; pointer-events: none; transition: transform .6s ease; }
+.fm-agent .fm-dir i { position: absolute; left: -7px; top: -33px; width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 11px solid var(--c); filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.35)); }
+.fm-agent .fm-ride { position: absolute; z-index: 4; right: -6px; top: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: var(--c); border: 1.5px solid var(--c); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.fm-agent .fm-ride.w svg { transform: scaleX(-1); }

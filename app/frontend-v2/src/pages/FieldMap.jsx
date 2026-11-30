@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { api, qs } from '../lib/api.js';
 import { istToday, num, inr, fmtTime } from '../lib/format.js';
-import { L, baseLayer, INDIA, statusOf, STATUS, ago, agentIcon, dotIcon, pinIcon, gradientRoute, hhmm } from '../lib/map.js';
+import { L, baseLayer, INDIA, statusOf, STATUS, ago, agentIcon, dotIcon, pinIcon, gradientRoute, hhmm, pointPopup } from '../lib/map.js';
 import { useClassic } from '../lib/classic.jsx';
 import { CountUp } from '../components/fx.jsx';
 import { FieldToolButtons, dayVisitsExcel } from './FieldTools.jsx';
@@ -57,7 +57,7 @@ export default function FieldMap() {
       setRoster(r); setLive(Array.isArray(l) ? l : []);
     } finally { setBusy(false); }
   }, [date, isToday]);
-  useEffect(() => { load(); if (!isToday) return undefined; const t = setInterval(load, 15000); return () => clearInterval(t); }, [load, isToday]);
+  useEffect(() => { load(); if (!isToday) return undefined; const t = setInterval(load, 5000); return () => clearInterval(t); }, [load, isToday]);   // near real-time (phones send a fix every 2–10 s)
 
   const agents = useMemo(() => {
     const pos = new Map(live.map(x => [x.officer_id, x]));
@@ -65,7 +65,7 @@ export default function FieldMap() {
     return all.map(a => {
       const p = pos.get(a.id);
       const st = isToday ? (p ? statusOf(p.last_seen) : 'offline') : (a.active ? 'idle' : 'offline');
-      return { ...a, pos: p ? [p.latitude, p.longitude] : null, seen: (p && p.last_seen) || a.last_seen, status: st, checked_in: p ? p.checked_in : undefined };
+      return { ...a, pos: p ? [p.latitude, p.longitude] : null, seen: (p && p.last_seen) || a.last_seen, status: st, checked_in: p ? p.checked_in : undefined, heading: p ? p.heading : null, moving: !!(p && p.moving) };
     });
   }, [roster, live, isToday]);
   const branches = useMemo(() => [...new Set(agents.map(a => a.branch).filter(Boolean))].sort(), [agents]);
@@ -84,7 +84,7 @@ export default function FieldMap() {
     shown.forEach(a => {
       if (!a.pos) return;
       pts.push(a.pos);
-      L.marker(a.pos, { icon: agentIcon(a.name, a.status, sel === a.id), riseOnHover: true, zIndexOffset: sel === a.id ? 1000 : (a.status === 'live' ? 500 : 0) })
+      L.marker(a.pos, { icon: agentIcon(a.name, a.status, sel === a.id, a.heading, a.moving), riseOnHover: true, zIndexOffset: sel === a.id ? 1000 : (a.status === 'live' ? 500 : 0) })
         .on('click', () => setSel(a.id))
         .bindTooltip(`<b>${a.name}</b><br>${STATUS[a.status].label} · ${ago(a.seen)}`, { direction: 'top', offset: [0, -44], className: 'fm-tt' })
         .addTo(g);
@@ -168,11 +168,16 @@ function AgentDetail({ a, date, map, layers, onClose }) {
   const [day, setDay] = useState(date);
   const [idx, setIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [snap, setSnap] = useState(null);          // road-snapped route (Mapbox Map Matching)
+  const [onRoads, setOnRoads] = useState(() => { try { return localStorage.getItem('riq_fm_roads') !== '0'; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem('riq_fm_roads', onRoads ? '1' : '0'); } catch { /* ignore */ } }, [onRoads]);
 
   useEffect(() => { api(`/api/tracking/officer/${a.id}/history-dates?days=30`).then(d => setDays(Array.isArray(d) ? d.slice(0, 10) : [])).catch(() => {}); }, [a.id]);
   useEffect(() => {
     setRoute(null); setVisits(null); setIdx(0); setPlaying(false);
     api(`/api/tracking/officer/${a.id}/route` + qs({ date: day })).then(r => setRoute(Array.isArray(r) ? r : [])).catch(() => setRoute([]));
+    setSnap(null);
+    api(`/api/tracking/officer/${a.id}/route-snapped` + qs({ date: day })).then(setSnap).catch(() => setSnap(null));
     api(`/api/attendance/user/${a.id}/visits` + qs({ date: day })).then(v => setVisits((v && v.visits) || [])).catch(() => setVisits([]));
   }, [a.id, day]);
 
@@ -183,7 +188,22 @@ function AgentDetail({ a, date, map, layers, onClose }) {
   useEffect(() => {
     const { route: rl, visits: vl } = layers.current; rl.clearLayers(); vl.clearLayers();
     if (pts.length > 1) {
-      gradientRoute(rl, pts, cssVar('--chart-2') || '#0EA5E9', cssVar('--chart-1') || '#2563EB');
+      const roads = onRoads && snap && snap.snapped;
+      if (roads) {
+        // Drawn on the actual roads; parts Mapbox couldn't match stay as thin dashed raw GPS.
+        snap.segments.forEach(sg => {
+          if (sg.snapped) gradientRoute(rl, sg.coords, cssVar('--chart-2') || '#0EA5E9', cssVar('--chart-1') || '#2563EB');
+          else L.polyline(sg.coords, { color: cssVar('--chart-1') || '#2563EB', weight: 3, opacity: .55, dashArray: '6 6' }).addTo(rl);
+        });
+      } else gradientRoute(rl, pts, cssVar('--chart-2') || '#0EA5E9', cssVar('--chart-1') || '#2563EB');
+      // Click anywhere on the route → the nearest recorded point's time + coordinates.
+      const hitLine = L.polyline(pts, { color: '#000', opacity: 0, weight: 18 }).addTo(rl);
+      hitLine.on('click', (e) => {
+        let best = 0, bd = Infinity;
+        route.forEach((p, i) => { const dd = (p.latitude - e.latlng.lat) ** 2 + (p.longitude - e.latlng.lng) ** 2; if (dd < bd) { bd = dd; best = i; } });
+        const p = route[best];
+        L.popup({ className: 'fm-popup' }).setLatLng([p.latitude, p.longitude]).setContent(pointPopup(p)).openOn(map.current);
+      });
       L.marker(pts[0], { icon: dotIcon('#10B981', 'S', 'start') }).bindTooltip('Start · ' + hhmm(route[0].created_at), { className: 'fm-tt' }).addTo(rl);
       L.marker(pts[pts.length - 1], { icon: dotIcon('#EF4444', 'E', 'end') }).bindTooltip('Last · ' + hhmm(route[route.length - 1].created_at), { className: 'fm-tt' }).addTo(rl);
       map.current.flyToBounds(pts, { paddingTopLeft: [380, 90], paddingBottomRight: [400, 60], maxZoom: 16, duration: .8 });
@@ -195,7 +215,7 @@ function AgentDetail({ a, date, map, layers, onClose }) {
         .addTo(vl);
     });
     return () => { rl.clearLayers(); vl.clearLayers(); layers.current.play.clearLayers(); };
-  }, [pts, visits]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pts, visits, snap, onRoads]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* playback */
   useEffect(() => {
@@ -226,7 +246,7 @@ function AgentDetail({ a, date, map, layers, onClose }) {
       </div>
 
       <div className="fm-stats">
-        <div><b>{km ? km.toFixed(1) : (a.distance_km || 0).toFixed(1)}</b><span>km</span></div>
+        <div title={snap && snap.snapped ? `Raw GPS ${km.toFixed(1)} km` : ''}><b>{onRoads && snap && snap.snapped && snap.snapped_km != null ? snap.snapped_km.toFixed(1) : km ? km.toFixed(1) : (a.distance_km || 0).toFixed(1)}</b><span>{onRoads && snap && snap.snapped ? 'km on roads' : 'km'}</span></div>
         <div><b>{num(visits ? visits.length : 0)}</b><span>visits</span></div>
         <div><b>{num(visits ? visits.filter(v => v.paid).length : 0)}</b><span>paid</span></div>
         <div><b>{route && route.length ? hhmm(route[0].created_at) : '—'}</b><span>first ping</span></div>
@@ -248,6 +268,14 @@ function AgentDetail({ a, date, map, layers, onClose }) {
 
       {tab === 'route' && <div className="fm-sec">
         {route === null ? <div className="skel" style={{ height: 70 }} /> : pts.length < 2 ? <div className="faint" style={{ fontSize: 13 }}>No route recorded for this day.</div> : <>
+          <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+            <div className="seg" title="Route drawn on the actual roads (Mapbox) or the raw GPS points">
+              <button className={onRoads ? 'on' : ''} onClick={() => setOnRoads(true)}>On roads</button>
+              <button className={!onRoads ? 'on' : ''} onClick={() => setOnRoads(false)}>Raw GPS</button>
+            </div>
+            {onRoads && snap && !snap.snapped && <span className="faint" style={{ fontSize: 11.5 }}>{snap.reason || 'No road match for this route — showing raw GPS.'}</span>}
+            {onRoads && snap && snap.snapped && snap.reason && <span className="faint" style={{ fontSize: 11.5 }}>{snap.reason}</span>}
+          </div>
           <div className="row" style={{ gap: 10 }}>
             <button className="btn primary sm" onClick={() => { if (idx >= pts.length - 1) setIdx(0); setPlaying(p => !p); }}>{playing ? <Pause /> : <Play />}{playing ? 'Pause' : 'Replay day'}</button>
             <span className="faint" style={{ fontSize: 12 }}>{route[Math.min(idx, route.length - 1)] ? hhmm(route[Math.min(idx, route.length - 1)].created_at) : ''} · {num(pts.length)} points</span>

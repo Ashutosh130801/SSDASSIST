@@ -123,7 +123,19 @@ data class PingCreate(
     val speed: Double? = null,
     @Json(name = "active_case_id") val activeCaseId: Int? = null,
     @Json(name = "device_id") val deviceId: String? = null,
+    @Json(name = "recorded_at") val recordedAt: String? = null,   // when the phone took the fix (ISO, UTC)
+    val activity: String? = null,   // motion sensor: still / walking / running / cycling / vehicle
 )
+
+@JsonClass(generateAdapter = true)
+data class PingBatch(
+    val pings: List<PingCreate>,
+    @Json(name = "device_id") val deviceId: String? = null,
+    @Json(name = "sent_at") val sentAt: String? = null,   // phone clock now → server corrects a wrong clock
+)
+
+@JsonClass(generateAdapter = true)
+data class PingBatchResult(val stored: Int = 0, val skipped: Int = 0)
 
 @JsonClass(generateAdapter = true)
 data class PingOut(

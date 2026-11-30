@@ -31,6 +31,9 @@ interface ApiService {
     @POST("api/tracking/ping")
     suspend fun ping(@Body body: PingCreate): PingOut
 
+    @POST("api/tracking/ping/batch")
+    suspend fun pingBatch(@Body body: PingBatch): PingBatchResult
+
     @GET("api/tracking/live")
     suspend fun liveOfficers(): List<OfficerLocation>
 

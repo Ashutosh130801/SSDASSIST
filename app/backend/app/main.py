@@ -176,6 +176,10 @@ def _ensure_columns():
         "call_logs": {
             "recording_url": "TEXT",      # dialer call-recording link
         },
+        "location_pings": {
+            "uploaded_late": "BOOLEAN",   # GPS fix stored offline on the phone, uploaded later
+            "activity": "VARCHAR(16)",    # phone motion sensor (still / walking / vehicle …)
+        },
         "devices": {
             "approved_at": "TIMESTAMP",
         },

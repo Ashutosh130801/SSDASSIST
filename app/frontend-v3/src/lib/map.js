@@ -23,7 +23,18 @@ export function parseTs(t) {
   const s = String(t);
   return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z');
 }
-export const hhmm = (t) => { const d = parseTs(t); return d ? d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—'; };
+export const hhmm = (t) => { const d = parseTs(t); return d && !isNaN(d) ? d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—'; };
+/** Popup for one route point: IST time + date + coordinates (+ "uploaded later" when it was sent after the phone came back online). */
+export const pointPopup = (p) => {
+  const d = parseTs(p && p.created_at);
+  const when = d && !isNaN(d)
+    ? `<b>${d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' })}</b> · ${d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' })}`
+    : '<span style="opacity:.7">Time not recorded</span>';
+  const late = p && (p.uploaded_late || p.offline) ? '<div style="opacity:.75;font-size:11px">recorded offline · uploaded later</div>' : '';
+  const ACT = { still: 'Stopped', walking: 'Walking', running: 'Running', cycling: 'Cycling', vehicle: 'On vehicle' };
+  const act = p && ACT[p.activity] ? `<div style="opacity:.75;font-size:11px">${ACT[p.activity]}</div>` : '';
+  return `<div class="fm-pop">${when}${act}${late}<div style="font-size:11.5px;opacity:.8">${(+p.latitude).toFixed(6)}, ${(+p.longitude).toFixed(6)}</div></div>`;
+};
 
 export const INDIA = [17.69, 83.22];   // Visakhapatnam — default centre when nobody is on the map yet
 
@@ -53,17 +64,25 @@ export function ago(t) {
 
 const ini = (n) => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 
-/** Avatar marker with a status ring and a pulse when live. */
-export function agentIcon(name, status, selected) {
+/** Avatar marker with a status ring, a pulse when live, and — while moving — a scooter badge
+ *  plus an arrow rotated to the direction of travel (heading in degrees, 0 = north). */
+export function agentIcon(name, status, selected, heading = null, moving = false) {
   const c = (STATUS[status] || STATUS.offline).color;
+  const hd = Number(heading);
+  const dir = moving && status === 'live' && Number.isFinite(hd);
+  const west = dir && hd > 180 && hd < 360;
   return L.divIcon({
     className: 'fm-agent-wrap',
     iconSize: [44, 52], iconAnchor: [22, 48], popupAnchor: [0, -46],
-    html: `<div class="fm-agent ${status} ${selected ? 'sel' : ''}" style="--c:${c}">
+    html: `<div class="fm-agent ${status} ${selected ? 'sel' : ''} ${dir ? 'moving' : ''}" style="--c:${c}">
       ${status === 'live' ? '<span class="fm-pulse"></span>' : ''}
-      <span class="fm-av">${ini(name)}</span><span class="fm-tip"></span></div>`,
+      ${dir ? `<span class="fm-dir" style="transform:rotate(${Math.round(hd)}deg)"><i></i></span>` : ''}
+      <span class="fm-av">${ini(name)}</span><span class="fm-tip"></span>
+      ${dir ? `<span class="fm-ride${west ? ' w' : ''}" title="On the move">${RIDE}</span>` : ''}</div>`,
   });
 }
+
+const RIDE = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17" r="3"/><circle cx="18.5" cy="17" r="3"/><path d="M8.5 17h5l3-6h-4l-2-4H8"/><path d="M15 6h3l1.5 5"/></svg>';
 
 export function dotIcon(color, label, cls = '') {
   return L.divIcon({

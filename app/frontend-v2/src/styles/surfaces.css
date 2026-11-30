@@ -596,3 +596,9 @@ table.t tbody tr:nth-child(n+11) { animation-delay: .22s; }
 .fm-tiles-street { filter: saturate(.85) contrast(.96) brightness(1.02); }
 [data-mode="dark"] .fm-tiles-street { filter: invert(1) hue-rotate(185deg) brightness(.92) contrast(.88) saturate(.55); }
 [data-mode="dark"] .leaflet-container { background: #0B1424; }
+
+/* live direction: arrow orbiting the avatar + scooter badge while moving */
+.fm-agent .fm-dir { position: absolute; z-index: 3; left: 50%; top: 20px; width: 0; height: 0; pointer-events: none; transition: transform .6s ease; }
+.fm-agent .fm-dir i { position: absolute; left: -7px; top: -33px; width: 0; height: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 11px solid var(--c); filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.35)); }
+.fm-agent .fm-ride { position: absolute; z-index: 4; right: -6px; top: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: var(--c); border: 1.5px solid var(--c); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.fm-agent .fm-ride.w svg { transform: scaleX(-1); }

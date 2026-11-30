@@ -363,9 +363,23 @@ class LocationPing(Base):
     accuracy = Column(Float)
     speed = Column(Float)
     active_case_id = Column(Integer, ForeignKey("cases.id"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)   # when the GPS fix was TAKEN
+    uploaded_late = Column(Boolean, default=False)   # recorded while the phone was offline, sent when back online
+    activity = Column(String(16))                    # phone motion sensor: still / walking / running / cycling / vehicle
 
     officer = relationship("User", back_populates="pings")
+
+
+class RouteSnapCache(Base):
+    """Road-snapped geometry for one chunk of an officer's route (Mapbox Map Matching), so each chunk
+    is sent to Mapbox only once — keeps us inside the free monthly quota."""
+    __tablename__ = "route_snap_cache"
+    id = Column(Integer, primary_key=True)
+    key = Column(String(80), unique=True, nullable=False, index=True)   # o<officer>:<first ping>:<last ping>:<n>
+    officer_id = Column(Integer, index=True)
+    geometry = Column(Text)                        # JSON [[lat,lng],...] or "" when Mapbox found no road match
+    distance_m = Column(Float)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
 class ImportBatch(Base):

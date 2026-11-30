@@ -51,7 +51,7 @@ def _authorize_officer_view(db: Session, viewer: models.User, officer_id: int):
 # so route history keeps full detail. In-memory only (best-effort); harmless on Postgres too.
 _PING_LAST: dict[int, tuple] = {}          # officer_id -> (epoch_seconds, lat, lng)
 _PING_MIN_GAP_S = 12.0                       # while stationary, store at most one ping per 12s
-_PING_MIN_MOVE_M = 25.0                      # always store if moved at least 25 m
+_PING_MIN_MOVE_M = 10.0                      # always store if moved at least 10 m (street-level route)
 
 
 _IST = timezone(timedelta(hours=5, minutes=30))
@@ -83,40 +83,111 @@ def _ping_moved_m(a_lat, a_lng, b_lat, b_lng) -> float:
     return 2 * r * math.asin(math.sqrt(h))
 
 
+_OFFLINE_AFTER_S = 120          # a fix older than this when it reaches us was buffered offline on the phone
+_MAX_BACKFILL_DAYS = 7          # ignore buffered fixes older than a week
+
+
+_ACTS = {"still", "walking", "running", "cycling", "vehicle", "unknown"}
+
+
+def _act(a):
+    a = (a or "").strip().lower()
+    return a if a in _ACTS else None
+
+
+def _utc(t):
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+def _fix_time(recorded_at, skew=None):
+    """When the phone TOOK the fix. A fix buffered offline keeps its real time (so the route and its
+    timestamps are right); `skew` (server − phone clock) corrects a phone whose clock is wrong.
+    A missing / future / absurd time falls back to 'now'."""
+    now = datetime.now(timezone.utc)
+    if recorded_at is None:
+        return now, False
+    t = _utc(recorded_at) + (skew or timedelta(0))
+    if t > now + timedelta(minutes=2) or t < now - timedelta(days=_MAX_BACKFILL_DAYS):
+        return now, False
+    return t, (now - t).total_seconds() > _OFFLINE_AFTER_S
+
+
 @router.post("/ping", response_model=schemas.PingOut)
 def ping(body: schemas.PingCreate, db: Session = Depends(get_db),
          user: models.User = Depends(require_roles("fos", "admin"))):
     import time as _time
     # Only the device the officer checked in from today is tracked — ignore pings from any other
     # device they may also be signed in on (acknowledge without storing, so that app doesn't error).
+    ts, late = _fix_time(body.recorded_at)
+    if late:                      # a LIVE ping can't be old — the phone clock is off; use server time
+        ts, late = datetime.now(timezone.utc), False
+    ack = {"id": 0, "officer_id": user.id, "latitude": body.latitude, "longitude": body.longitude,
+           "accuracy": body.accuracy, "active_case_id": body.active_case_id, "created_at": ts}
     if user.role == "fos" and not _tracking_device_ok(db, user, body.device_id):
-        return {
-            "id": 0, "officer_id": user.id, "latitude": body.latitude, "longitude": body.longitude,
-            "accuracy": body.accuracy, "active_case_id": body.active_case_id,
-            "created_at": datetime.now(timezone.utc),
-        }
+        return ack
     now = _time.time()
     prev = _PING_LAST.get(user.id)
-    if (prev and body.latitude is not None and body.longitude is not None
+    if (not late and prev and body.latitude is not None and body.longitude is not None
             and (now - prev[0]) < _PING_MIN_GAP_S
             and _ping_moved_m(prev[1], prev[2], body.latitude, body.longitude) < _PING_MIN_MOVE_M):
         # Stationary and pinged again too soon — skip the write, just acknowledge. (Don't refresh
         # the timestamp, so a real write still lands once _PING_MIN_GAP_S has elapsed.)
-        return {
-            "id": 0, "officer_id": user.id, "latitude": body.latitude, "longitude": body.longitude,
-            "accuracy": body.accuracy, "active_case_id": body.active_case_id,
-            "created_at": datetime.now(timezone.utc),
-        }
+        return ack
     p = models.LocationPing(
         officer_id=user.id, latitude=body.latitude, longitude=body.longitude,
         accuracy=body.accuracy, speed=body.speed, active_case_id=body.active_case_id,
+        created_at=ts, uploaded_late=late, activity=_act(body.activity),
     )
     db.add(p)
     db.commit()
     db.refresh(p)
-    if body.latitude is not None and body.longitude is not None:
+    if not late and body.latitude is not None and body.longitude is not None:
         _PING_LAST[user.id] = (now, body.latitude, body.longitude)
     return p
+
+
+@router.post("/ping/batch")
+def ping_batch(body: schemas.PingBatch, db: Session = Depends(get_db),
+               user: models.User = Depends(require_roles("fos", "admin"))):
+    """GPS fixes the phone collected while it had NO internet, uploaded in one go once it's back
+    online. Each keeps the time it was actually taken, so the day's route has no hole and every
+    point shows its real time. Re-sending the same batch is harmless (exact duplicates are skipped)."""
+    items = (body.pings or [])[:2000]
+    if not items:
+        return {"stored": 0, "skipped": 0}
+    dev = body.device_id or next((x.device_id for x in items if x.device_id), None)
+    if user.role == "fos" and not _tracking_device_ok(db, user, dev):
+        return {"stored": 0, "skipped": len(items)}
+    skew = (datetime.now(timezone.utc) - _utc(body.sent_at)) if body.sent_at else None
+    if skew is not None and abs(skew.total_seconds()) < 60:
+        skew = None               # clocks agree — network delay only
+    rows = []
+    for x in items:
+        if x.latitude is None or x.longitude is None:
+            continue
+        ts, late = _fix_time(x.recorded_at, skew)
+        rows.append((ts, x, late))
+    if not rows:
+        return {"stored": 0, "skipped": len(items)}
+    lo, hi = min(r[0] for r in rows), max(r[0] for r in rows)
+    have = {(_as_utc(p.created_at).replace(microsecond=0), round(p.latitude, 6), round(p.longitude, 6))
+            for p in db.query(models.LocationPing).filter(
+                models.LocationPing.officer_id == user.id,
+                models.LocationPing.created_at >= lo - timedelta(seconds=1),
+                models.LocationPing.created_at <= hi + timedelta(seconds=1)).all()}
+    stored = skipped = 0
+    for ts, x, late in sorted(rows, key=lambda r: r[0]):
+        key = (ts.replace(microsecond=0), round(x.latitude, 6), round(x.longitude, 6))
+        if key in have:
+            skipped += 1
+            continue
+        have.add(key)
+        db.add(models.LocationPing(officer_id=user.id, latitude=x.latitude, longitude=x.longitude,
+                                   accuracy=x.accuracy, speed=x.speed, active_case_id=x.active_case_id,
+                                   created_at=ts, uploaded_late=late, activity=_act(x.activity)))
+        stored += 1
+    db.commit()
+    return {"stored": stored, "skipped": skipped}
 
 
 def _extract_coords(obj):
@@ -170,6 +241,34 @@ async def ping_native(request: Request, db: Session = Depends(get_db),
     return {"stored": stored, "skipped": skipped}
 
 
+def _bearing(a_lat, a_lng, b_lat, b_lng):
+    import math
+    p1, p2 = math.radians(a_lat), math.radians(b_lat)
+    dl = math.radians(b_lng - a_lng)
+    x = math.sin(dl) * math.cos(p2)
+    y = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
+    return (math.degrees(math.atan2(x, y)) + 360) % 360
+
+
+def _heading_of(db, last):
+    """Direction the officer is heading: bearing from an earlier fix at least 15 m back (so GPS jitter
+    while standing doesn't spin the arrow). Moving = that movement happened in the last ~3 minutes and
+    the phone's motion sensor doesn't say 'still'."""
+    if getattr(last, "activity", None) == "still":
+        return None, False
+    since = _as_utc(last.created_at) - timedelta(minutes=10)
+    prev = (db.query(models.LocationPing)
+            .filter(models.LocationPing.officer_id == last.officer_id,
+                    models.LocationPing.created_at >= since,
+                    models.LocationPing.created_at < last.created_at)
+            .order_by(models.LocationPing.created_at.desc()).limit(40).all())
+    for q in prev:
+        if _ping_moved_m(q.latitude, q.longitude, last.latitude, last.longitude) >= 15:
+            recent = (_as_utc(last.created_at) - _as_utc(q.created_at)).total_seconds() <= 180
+            return round(_bearing(q.latitude, q.longitude, last.latitude, last.longitude), 1), bool(recent)
+    return None, False
+
+
 @router.get("/live", response_model=list[schemas.OfficerLocation])
 def live(minutes: int = 30, db: Session = Depends(get_db),
          viewer: models.User = Depends(require_roles("admin", "manager", "headoffice"))):
@@ -209,8 +308,11 @@ def live(minutes: int = 30, db: Session = Depends(get_db),
                for a in db.query(models.Attendance)
                .filter(models.Attendance.date == today,
                        models.Attendance.user_id.in_(list(best.keys()) or [-1])).all()}
+    motion = {oid: _heading_of(db, row[0]) for oid, row in best.items()}
     return [
         schemas.OfficerLocation(
+            heading=motion[p.officer_id][0], moving=motion[p.officer_id][1],
+            speed=p.speed, activity=getattr(p, "activity", None),
             officer_id=p.officer_id, name=name, latitude=p.latitude, longitude=p.longitude,
             accuracy=p.accuracy, active_case_id=p.active_case_id, last_seen=p.created_at,
             branch=branch, banks=banks or [],
@@ -273,7 +375,7 @@ def _haversine_km(a, b):
     return 2 * r * math.asin(math.sqrt(h))
 
 
-def clean_route(pings, max_accuracy_m=80.0, max_speed_kmh=140.0):
+def clean_route(pings, max_accuracy_m=60.0, max_speed_kmh=140.0):
     """Drop GPS junk so a stationary/slow officer doesn't draw spikes across the map:
       * fixes with poor reported accuracy (drift, indoor, cold start), and
       * 'teleport' outliers — a big jump in a tiny time gap (impossible speed).
@@ -293,7 +395,21 @@ def clean_route(pings, max_accuracy_m=80.0, max_speed_kmh=140.0):
             if dt > 0 and dist_km > 0.15 and (dist_km / (dt / 3600.0)) > max_speed_kmh:
                 continue                              # impossible jump → bad fix
         kept.append(p)
-    return kept
+    # Out-and-back spike: A → B → C where B jumps away (> 60 m) and C lands back near A (< 20 m)
+    # within two minutes — a single bad fix (multipath near buildings), not real movement.
+    out, i = [], 0
+    while i < len(kept):
+        if 0 < i < len(kept) - 1 and out:
+            a_, b_, c_ = out[-1], kept[i], kept[i + 1]
+            ab = _haversine_km((a_.latitude, a_.longitude), (b_.latitude, b_.longitude))
+            ac = _haversine_km((a_.latitude, a_.longitude), (c_.latitude, c_.longitude))
+            dt = ((_as_utc(c_.created_at) - _as_utc(a_.created_at)).total_seconds()
+                  if a_.created_at and c_.created_at else 999)
+            if ab > 0.06 and ac < 0.02 and dt < 120:
+                i += 1
+                continue
+        out.append(kept[i]); i += 1
+    return out
 
 
 @router.get("/officer/{officer_id}/history-dates")
@@ -360,6 +476,28 @@ def route_for_date(officer_id: int, date: str, db: Session = Depends(get_db),
         .all()
     )
     return clean_route(pings)             # strip GPS jitter so the drawn route isn't spiky
+
+
+@router.get("/officer/{officer_id}/route-snapped")
+def route_snapped(officer_id: int, date: str, db: Session = Depends(get_db),
+                  viewer: models.User = Depends(require_roles(*OFFICER_ROLES))):
+    """The same day's route drawn ON THE ROADS (Mapbox Map Matching, free-tier capped + cached).
+    Parts Mapbox can't match confidently stay as raw GPS. Raw route + timestamps: /route."""
+    _authorize_officer_view(db, viewer, officer_id)
+    try:
+        y, m, d = (int(x) for x in date.split("-"))
+        start_ist = datetime(y, m, d, 0, 0, tzinfo=IST)
+    except Exception:
+        raise HTTPException(status_code=400, detail="date must be YYYY-MM-DD")
+    start_utc = start_ist.astimezone(timezone.utc)
+    pings = (db.query(models.LocationPing)
+             .filter(models.LocationPing.officer_id == officer_id,
+                     models.LocationPing.created_at >= start_utc,
+                     models.LocationPing.created_at < start_utc + timedelta(days=1))
+             .order_by(models.LocationPing.created_at.asc()).all())
+    from .. import roadsnap
+    is_today = start_ist.date() == datetime.now(IST).date()
+    return roadsnap.snap_route(db, officer_id, clean_route(pings), is_today=is_today)
 
 
 @router.get("/roster")

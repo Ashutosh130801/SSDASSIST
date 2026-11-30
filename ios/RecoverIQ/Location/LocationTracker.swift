@@ -1,4 +1,5 @@
 import CoreLocation
+import CoreMotion
 import UIKit
 import UserNotifications
 import Combine
@@ -26,11 +27,27 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
     private var lastSentLoc: CLLocation?
     private var inFlight = false
 
-    // Same cadence as Android: keep-alive every 20 s when standing still, while MOVING send as
-    // often as every 3 s once the officer has moved 20 m (route quality without DB spam).
-    private let heartbeat: TimeInterval = 20
-    private let minGap: TimeInterval = 3
-    private let minMove: CLLocationDistance = 20
+    // Same cadence as Android: keep-alive every 10 s when standing still, while MOVING send as
+    // often as every 2 s once the officer has moved 10 m (street-level route, like delivery apps).
+    private let heartbeat: TimeInterval = 10
+    private let minGap: TimeInterval = 2
+    private let minMove: CLLocationDistance = 10
+    /// Fixes worse than this (indoors / multipath) aren't used for the route — unless nothing better came for a minute.
+    private let maxAccuracy: CLLocationAccuracy = 60
+    private var lastGoodAt = Date.distantPast
+    // Phone motion sensors (Core Motion activity): still / walking / running / cycling / vehicle —
+    // GPS slows down and the position is held steady while stopped, speeds up while riding (like delivery apps).
+    private let motion = CMMotionActivityManager()
+    @Published private(set) var activity: String = "unknown"
+    private var anchor: CLLocation?
+    private var currentHeartbeat: TimeInterval { activity == "still" ? 30 : heartbeat }
+    // Offline buffer: fixes taken with no internet, uploaded later with their real time.
+    private let queueKey = "riq_ping_queue"
+    private let queueMax = 6000
+    private var flushing = false
+    private static let iso: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
 
     private override init() {
         super.init()
@@ -94,6 +111,7 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
         running = false
         manager.stopUpdatingLocation()
         manager.stopMonitoringSignificantLocationChanges()
+        motion.stopActivityUpdates()
         if hasBackgroundMode { manager.allowsBackgroundLocationUpdates = false }
     }
 
@@ -128,6 +146,43 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
         manager.startUpdatingLocation()
         if CLLocationManager.significantLocationChangeMonitoringAvailable() {
             manager.startMonitoringSignificantLocationChanges()
+        }
+        startMotion()
+    }
+
+    private func startMotion() {
+        guard CMMotionActivityManager.isActivityAvailable() else { return }
+        motion.startActivityUpdates(to: .main) { [weak self] a in
+            guard let self = self, let a = a, a.confidence != .low else { return }
+            let act: String
+            if a.automotive { act = "vehicle" }
+            else if a.cycling { act = "cycling" }
+            else if a.running { act = "running" }
+            else if a.walking { act = "walking" }
+            else if a.stationary { act = "still" }
+            else { return }                                   // unknown → keep the last mode
+            guard act != self.activity else { return }
+            self.activity = act
+            if act != "still" { self.anchor = nil }
+            self.tune()
+        }
+    }
+
+    /// GPS precision / filter by what the officer is doing (battery + accuracy).
+    private func tune() {
+        switch activity {
+        case "vehicle", "cycling":
+            manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+            manager.distanceFilter = 5
+        case "walking", "running":
+            manager.desiredAccuracy = kCLLocationAccuracyBest
+            manager.distanceFilter = 5
+        case "still":
+            manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+            manager.distanceFilter = 15
+        default:
+            manager.desiredAccuracy = kCLLocationAccuracyBest
+            manager.distanceFilter = kCLDistanceFilterNone
         }
     }
 
@@ -175,12 +230,22 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.last, loc.horizontalAccuracy >= 0 else { return }
         lastFix = loc
+        if loc.horizontalAccuracy > maxAccuracy && Date().timeIntervalSince(lastGoodAt) < 60 { return }
+        if loc.horizontalAccuracy <= maxAccuracy { lastGoodAt = Date() }
         guard Session.shared.trackingEnabled else { return }
+        var use = loc
+        if activity == "still" {
+            // Position hold: indoor GPS wanders 10–50 m — keep the pinned spot unless they really moved.
+            if let a0 = anchor, loc.distance(from: a0) <= 60 {
+                if loc.horizontalAccuracy < a0.horizontalAccuracy { anchor = loc }
+                use = anchor ?? loc
+            } else { anchor = loc }
+        }
         let now = Date()
         let since = now.timeIntervalSince(lastSentAt)
-        let moved = lastSentLoc.map { loc.distance(from: $0) } ?? .greatestFiniteMagnitude
-        guard since >= heartbeat || (since >= minGap && moved >= minMove) else { return }
-        post(loc)
+        let moved = lastSentLoc.map { use.distance(from: $0) } ?? .greatestFiniteMagnitude
+        guard since >= currentHeartbeat || (since >= minGap && moved >= minMove) else { return }
+        post(use, at: loc.timestamp)
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
@@ -190,7 +255,7 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
 
     // MARK: - Posting
 
-    private func post(_ loc: CLLocation) {
+    private func post(_ loc: CLLocation, at taken: Date? = nil) {
         guard let token = Session.shared.token, !token.isEmpty, !inFlight else { return }
         inFlight = true
         lastSentAt = Date()
@@ -200,6 +265,9 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
                                    "accuracy": loc.horizontalAccuracy]
         if loc.speed >= 0 { body["speed"] = loc.speed }
         body["device_id"] = Session.shared.deviceId
+        body["recorded_at"] = LocationTracker.iso.string(from: taken ?? loc.timestamp)   // when the fix was TAKEN
+        if activity != "unknown" { body["activity"] = activity }
+        let fix = body
 
         var req = URLRequest(url: Session.baseURL.appendingPathComponent("api/tracking/ping"))
         req.httpMethod = "POST"
@@ -227,15 +295,70 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
                     self.stop()
                     NotificationCenter.default.post(name: .riqForceLogout, object: nil)
                 } else if let err = err {
-                    self.lastError = err.localizedDescription
+                    // No internet / timeout — GPS still works offline: keep the fix, send it later.
+                    self.enqueue(fix)
+                    self.lastError = "Offline — \(self.queued()) location(s) saved, will upload when online"
+                    _ = err
+                } else if code >= 500 {
+                    self.enqueue(fix)
+                    self.lastError = "Server answered \(code) — location saved, will retry"
                 } else if code >= 400 {
                     self.lastError = "Server answered \(code)"
                 } else {
                     self.lastError = nil
+                    self.flushQueue(token: token)   // back online → upload everything collected offline
                 }
                 if bgTask != .invalid {
                     UIApplication.shared.endBackgroundTask(bgTask)
                     bgTask = .invalid
+                }
+            }
+        }.resume()
+    }
+
+    // MARK: - Offline buffer
+
+    private func queueItems() -> [[String: Any]] {
+        (UserDefaults.standard.array(forKey: queueKey) as? [[String: Any]]) ?? []
+    }
+
+    private func queued() -> Int { queueItems().count }
+
+    private func enqueue(_ fix: [String: Any]) {
+        var q = queueItems()
+        q.append(fix)
+        if q.count > queueMax { q.removeFirst(q.count - queueMax) }
+        UserDefaults.standard.set(q, forKey: queueKey)
+    }
+
+    /// Upload fixes collected while offline, oldest first, 200 at a time.
+    private func flushQueue(token: String) {
+        guard !flushing else { return }
+        let q = queueItems()
+        guard !q.isEmpty else { return }
+        flushing = true
+        let chunk = Array(q.prefix(200))
+        let body: [String: Any] = ["pings": chunk, "device_id": Session.shared.deviceId as Any,
+                                   "sent_at": LocationTracker.iso.string(from: Date())]
+        var req = URLRequest(url: Session.baseURL.appendingPathComponent("api/tracking/ping/batch"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 30
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        req.setValue("true", forHTTPHeaderField: "ngrok-skip-browser-warning")
+        req.setValue("RecoverIQ-iOS/" + AppInfo.version, forHTTPHeaderField: "User-Agent")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: req) { [weak self] _, resp, err in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.flushing = false
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                guard err == nil else { return }                      // still offline — try again later
+                if (200..<300).contains(code) || ((400..<500).contains(code) && code != 401) {
+                    var rest = self.queueItems()
+                    rest.removeFirst(min(chunk.count, rest.count))
+                    UserDefaults.standard.set(rest, forKey: self.queueKey)
+                    if !rest.isEmpty && (200..<300).contains(code) { self.flushQueue(token: token) }
                 }
             }
         }.resume()

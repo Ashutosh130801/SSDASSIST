@@ -22,6 +22,7 @@ import `in`.recoveriq.app.MainActivity
 import `in`.recoveriq.app.R
 import `in`.recoveriq.app.data.Api
 import `in`.recoveriq.app.data.AuthEvents
+import `in`.recoveriq.app.data.PingBatch
 import `in`.recoveriq.app.data.PingCreate
 import `in`.recoveriq.app.data.Repository
 import kotlinx.coroutines.CoroutineScope
@@ -53,24 +54,55 @@ class LocationService : Service() {
          *  "live" (presence window is 3 min) without writing a LocationPing row every few seconds
          *  per officer, which hammered the DB's single writer. While MOVING the provider may still
          *  deliver as fast as every 3s, so route tracking stays real-time. */
-        private const val INTERVAL_MS = 20_000L
-        private const val FASTEST_MS = 3_000L
+        private const val INTERVAL_MS = 10_000L
+        private const val FASTEST_MS = 2_000L
+        /** Fixes worse than this (indoors, cold start, multipath) are not used for the route. */
+        private const val MAX_ACCURACY_M = 60f
+        private const val BATCH = 200
+
+        private val ISO = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        fun iso(ms: Long): String = synchronized(ISO) { ISO.format(java.util.Date(ms)) }
     }
 
     private lateinit var client: FusedLocationProviderClient
     private lateinit var repo: Repository
+    private lateinit var queue: PingQueue
+    private val flushing = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var lastGoodMs = 0L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var stopping = false
 
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
-            val loc = result.lastLocation ?: run {
-                Log.w(TAG, "location result had no location")
-                return
+            // Every fix in the batch (the provider can deliver several at once), oldest first.
+            val locs = result.locations.ifEmpty { listOfNotNull(result.lastLocation) }
+            if (locs.isEmpty()) { Log.w(TAG, "location result had no location"); return }
+            for (loc in locs) {
+                val acc = if (loc.hasAccuracy()) loc.accuracy else 999f
+                // Skip poor fixes, but never go silent for more than a minute (keeps "live" status).
+                val now = System.currentTimeMillis()
+                if (acc > MAX_ACCURACY_M && now - lastGoodMs < 60_000L) {
+                    Log.i(TAG, "skip low-accuracy fix acc=$acc"); continue
+                }
+                if (acc <= MAX_ACCURACY_M) lastGoodMs = now
+                var use = loc
+                if (Motion.activity == "still") {
+                    val a0 = anchor
+                    when {
+                        a0 == null -> anchor = loc
+                        loc.distanceTo(a0) > 60f -> anchor = loc            // really moved (sensor lagging) → follow
+                        else -> {                                           // drift → keep the pinned spot,
+                            if (loc.hasAccuracy() && a0.hasAccuracy() && loc.accuracy < a0.accuracy) anchor = loc
+                            use = anchor!!                                  //   refined if a sharper fix arrives
+                        }
+                    }
+                }
+                Log.i(TAG, "fix ${use.latitude},${use.longitude} acc=$acc act=${Motion.activity}")
+                postLocation(use.latitude, use.longitude, if (use.hasAccuracy()) use.accuracy.toDouble() else null,
+                    if (loc.hasSpeed()) loc.speed.toDouble() else null,
+                    if (loc.time > 0) loc.time else now)
             }
-            Log.i(TAG, "fix ${loc.latitude},${loc.longitude} acc=${loc.accuracy}")
-            postLocation(loc.latitude, loc.longitude, loc.accuracy.toDouble(),
-                if (loc.hasSpeed()) loc.speed.toDouble() else null)
         }
     }
 
@@ -78,6 +110,7 @@ class LocationService : Service() {
         super.onCreate()
         client = LocationServices.getFusedLocationProviderClient(this)
         repo = Repository(applicationContext)
+        queue = PingQueue(applicationContext)
         createChannel()
         // Stop tracking the moment the session ends (logout OR a 401 token-expiry, which the
         // network interceptor broadcasts). Without this the GPS + 20s pings keep running with a
@@ -106,6 +139,12 @@ class LocationService : Service() {
 
         // Make sure the shared token cache is hydrated even after a cold process restart.
         scope.launch { repo.bootstrapToken() }
+        Motion.listener = { act ->
+            // Mode changed (e.g. stopped at a house / got on the bike) → re-tune the GPS on the main thread.
+            if (!stopping && cadence(act) != cadence(currentAct)) android.os.Handler(mainLooper).post { requestUpdates() }
+            if (act != "still") anchor = null
+        }
+        Motion.start(applicationContext)
         requestUpdates()
         return START_STICKY
     }
@@ -119,12 +158,27 @@ class LocationService : Service() {
         }
     }
 
+    /** GPS cadence by what the phone's motion sensors say the officer is doing. */
+    private fun cadence(act: String): Pair<Long, Long> = when (act) {
+        "vehicle", "cycling" -> 3_000L to 1_000L      // two-wheeler / car: fast, like ride apps
+        "walking", "running" -> 5_000L to 2_000L
+        "still" -> 30_000L to 15_000L                 // sitting with a customer: slow down, hold position
+        else -> INTERVAL_MS to FASTEST_MS
+    }
+
+    private var currentAct = "unknown"
+    // Position hold while STILL: GPS "wanders" 10–50 m indoors; delivery apps pin the dot instead.
+    private var anchor: android.location.Location? = null
+
     private fun requestUpdates() {
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, INTERVAL_MS)
-            .setMinUpdateIntervalMillis(FASTEST_MS)
+        val (interval, fastest) = cadence(Motion.activity)
+        currentAct = Motion.activity
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, interval)
+            .setMinUpdateIntervalMillis(fastest)
             .setWaitForAccurateLocation(false)
             .build()
         try {
+            client.removeLocationUpdates(callback)
             client.requestLocationUpdates(request, callback, mainLooper)
             Log.i(TAG, "requested location updates OK")
         } catch (e: SecurityException) {
@@ -133,23 +187,61 @@ class LocationService : Service() {
         }
     }
 
-    private fun postLocation(lat: Double, lng: Double, acc: Double?, speed: Double?) {
+    private fun postLocation(lat: Double, lng: Double, acc: Double?, speed: Double?, atMs: Long) {
         if (stopping) return                     // session ended — don't touch the network/GPS
+        val at = iso(atMs)
+        val act = Motion.activity.takeIf { it != "unknown" }
         scope.launch {
             try {
                 if (Api.token.isNullOrBlank()) repo.bootstrapToken()
                 if (Api.token.isNullOrBlank()) {
-                    Log.w(TAG, "no token yet — skipping POST")
-                    return@launch
+                    // Not signed in yet (cold start) — keep the fix, send it once we are.
+                    queue.add(PingQueue.Fix(lat, lng, acc, speed, at, act))
+                    Log.w(TAG, "no token yet — fix buffered"); return@launch
                 }
                 // Tag every ping with this device's id so the server only tracks the device the
                 // officer checked in from today (other signed-in devices are ignored).
                 val devId = try { repo.deviceId() } catch (e: Exception) { null }
-                Api.service.ping(PingCreate(latitude = lat, longitude = lng, accuracy = acc, speed = speed, deviceId = devId))
+                Api.service.ping(PingCreate(latitude = lat, longitude = lng, accuracy = acc, speed = speed,
+                    deviceId = devId, recordedAt = at, activity = act))
                 Log.i(TAG, "POST ping OK")
+                flushQueue(devId)                // back online → upload everything collected offline
+            } catch (e: retrofit2.HttpException) {
+                // 5xx = server busy/restarting → keep the fix; 4xx = rejected for good → drop it.
+                if (e.code() >= 500) queue.add(PingQueue.Fix(lat, lng, acc, speed, at, act))
+                Log.e(TAG, "POST ping HTTP ${e.code()}")
             } catch (e: Exception) {
-                Log.e(TAG, "POST ping failed: ${e.message}", e)
+                // No internet / timeout: the GPS still works offline — store the fix on the phone.
+                queue.add(PingQueue.Fix(lat, lng, acc, speed, at, act))
+                Log.w(TAG, "offline — fix buffered (${queue.size()} waiting): ${e.message}")
             }
+        }
+    }
+
+    /** Upload fixes collected while offline, oldest first, in batches. One flush at a time. */
+    private suspend fun flushQueue(devId: String?) {
+        if (!flushing.compareAndSet(false, true)) return
+        try {
+            var guard = 0
+            while (queue.size() > 0 && guard++ < 50 && !stopping) {
+                val chunk = queue.peek(BATCH)
+                if (chunk.isEmpty()) break
+                Api.service.pingBatch(PingBatch(
+                    pings = chunk.map { PingCreate(latitude = it.lat, longitude = it.lng, accuracy = it.acc,
+                        speed = it.speed, deviceId = devId, recordedAt = it.at, activity = it.act) },
+                    deviceId = devId, sentAt = iso(System.currentTimeMillis())))
+                queue.drop(chunk.size)
+                Log.i(TAG, "uploaded ${chunk.size} offline fixes (${queue.size()} left)")
+            }
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() in 400..499 && e.code() != 401) {   // permanently rejected batch → don't retry forever
+                queue.drop(minOf(BATCH, queue.size()))
+            }
+            Log.e(TAG, "offline upload HTTP ${e.code()}")
+        } catch (e: Exception) {
+            Log.w(TAG, "offline upload paused: ${e.message}")
+        } finally {
+            flushing.set(false)
         }
     }
 
@@ -184,6 +276,8 @@ class LocationService : Service() {
     override fun onDestroy() {
         Log.i(TAG, "onDestroy — removing updates")
         client.removeLocationUpdates(callback)
+        Motion.listener = null
+        Motion.stop(applicationContext)
         scope.cancel()
         super.onDestroy()
     }

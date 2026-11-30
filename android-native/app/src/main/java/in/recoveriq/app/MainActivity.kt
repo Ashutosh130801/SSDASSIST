@@ -32,7 +32,10 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
         val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        // Motion permission just granted → let the running tracker start using the sensors.
+        if (result[Manifest.permission.ACTIVITY_RECOGNITION] == true) `in`.recoveriq.app.location.Motion.start(applicationContext)
         if (granted) requestBackgroundLocation()
     }
 
@@ -71,9 +74,16 @@ class MainActivity : ComponentActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 perms += Manifest.permission.POST_NOTIFICATIONS
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                perms += Manifest.permission.ACTIVITY_RECOGNITION    // motion sensors for smarter tracking
+            }
             foregroundPerms.launch(perms.toTypedArray())
         } else {
-            requestBackgroundLocation()
+            // Location already allowed (e.g. app updated) — still ask for the motion permission once.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) {
+                foregroundPerms.launch(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION))
+            } else requestBackgroundLocation()
         }
     }
 

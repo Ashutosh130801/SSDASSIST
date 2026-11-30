@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     # LocationIQ geocoding (address -> lat/long). Free tier key from locationiq.com.
     # Swappable: set google_maps_api_key later to move geocoding to Google (see memory note).
     locationiq_key: str = ""
+    mapbox_token: str = ""             # Mapbox Map Matching (snap routes to roads) — or set it in ⚙️ Services
     # Google Geocoding API key (much better for Indian addresses). When set, address lookup uses
     # Google; LocationIQ stays as the fallback when this is blank.  .env: GOOGLE_GEOCODING_KEY=...
     google_geocoding_key: str = ""

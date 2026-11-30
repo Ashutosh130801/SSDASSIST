@@ -430,6 +430,11 @@ function loadMaps() {
    - clickable dots + line: tapping shows the time & coordinates of that point
    Returns { layers, path, points } so the caller can clear/replay it. */
 /* Compass bearing (deg, 0=N) from point a to b — used for direction arrows / the moving icon. */
+function distKm(a, b) {   // great-circle distance between {lat,lng} points, km
+  const R = 6371, d = Math.PI / 180;
+  const h = Math.sin((b.lat - a.lat) * d / 2) ** 2 + Math.cos(a.lat * d) * Math.cos(b.lat * d) * Math.sin((b.lng - a.lng) * d / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
 function bearingDeg(a, b) {
   const toR = x => x * Math.PI / 180, toD = x => x * 180 / Math.PI;
   const dLon = toR(b.lng - a.lng);
@@ -437,8 +442,12 @@ function bearingDeg(a, b) {
   const x = Math.cos(toR(a.lat)) * Math.sin(toR(b.lat)) - Math.sin(toR(a.lat)) * Math.cos(toR(b.lat)) * Math.cos(dLon);
   return (toD(Math.atan2(y, x)) + 360) % 360;
 }
-/* A Leaflet DivIcon that looks like a live rider pin (Swiggy/Zomato style). */
-function fosDivIcon(label, heading, online) {
+/* Scooter rider glyph (faces right; mirrored when travelling west so it always faces its direction). */
+const RIDER_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+  + '<circle cx="5.5" cy="17" r="3"/><circle cx="18.5" cy="17" r="3"/><path d="M8.5 17h6l3-7h-4"/><path d="M5.5 17l3-6h5"/><path d="M15 6h3l1.5 4"/></svg>';
+/* A Leaflet DivIcon that looks like a live rider pin (Swiggy/Zomato style): a scooter facing the way the
+   officer is going, plus a direction arrow orbiting the pin while they are moving. */
+function fosDivIcon(label, heading, online, moving) {
   const L = window.L; if (!L) return null;
   if (!document.getElementById('fospulse-css')) {
     const st = document.createElement('style'); st.id = 'fospulse-css';
@@ -448,13 +457,19 @@ function fosDivIcon(label, heading, online) {
   const live = online !== false;                 // default to live for back-compat
   const dot = live ? '#16A34A' : '#94A3B8';      // green when live, grey when offline
   const tagBg = live ? '#15803D' : '#6B7280';
+  const hd = (heading != null && !isNaN(heading)) ? ((Number(heading) % 360) + 360) % 360 : null;
+  const going = live && hd != null && moving !== false;
+  const flip = hd != null && hd > 180 && hd < 360;   // heading west → mirror the scooter
   return L.divIcon({
-    className: '', iconSize: [34, 34], iconAnchor: [17, 17],
-    html: '<div style="position:relative;width:34px;height:34px;cursor:pointer" title="Tap for today\'s route, visits & profile">'
-      + (live ? '<div style="position:absolute;inset:0;border-radius:50%;background:rgba(22,163,74,.25);animation:fospulse 1.6s ease-out infinite"></div>' : '')
-      + '<div style="position:absolute;top:6px;left:6px;width:22px;height:22px;border-radius:50%;background:' + dot + ';border:2px solid #fff;opacity:' + (live ? '1' : '.75') + ';'
-      + 'box-shadow:0 2px 6px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;font-size:13px">🏍️</div>'
-      + (label ? '<div style="position:absolute;top:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:' + tagBg + ';color:#fff;font-size:10px;padding:1px 5px;border-radius:6px">' + (live ? '🟢 ' : '⚪ ') + label + '</div>' : '')
+    className: '', iconSize: [44, 44], iconAnchor: [22, 22],
+    html: '<div style="position:relative;width:44px;height:44px;cursor:pointer" title="Tap for today\'s route, visits & profile">'
+      + (live ? '<div style="position:absolute;inset:5px;border-radius:50%;background:rgba(22,163,74,.25);animation:fospulse 1.6s ease-out infinite"></div>' : '')
+      + (going ? '<div style="position:absolute;inset:0;transform:rotate(' + hd + 'deg);transition:transform .6s ease-out">'
+        + '<div style="position:absolute;top:-1px;left:50%;margin-left:-7px;width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:11px solid #2563EB;filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))"></div></div>' : '')
+      + '<div style="position:absolute;top:10px;left:10px;width:24px;height:24px;border-radius:50%;background:' + dot + ';border:2px solid #fff;opacity:' + (live ? '1' : '.75') + ';'
+      + 'box-shadow:0 2px 6px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center">'
+      + '<span style="display:flex;transform:scaleX(' + (flip ? -1 : 1) + ')">' + RIDER_SVG + '</span></div>'
+      + (label ? '<div style="position:absolute;top:-10px;left:50%;transform:translateX(-50%);white-space:nowrap;background:' + tagBg + ';color:#fff;font-size:10px;padding:1px 5px;border-radius:6px">' + (live ? '🟢 ' : '⚪ ') + label + '</div>' : '')
       + '</div>',
   });
 }
@@ -486,25 +501,35 @@ function drawRouteLeaflet(gmap, pts, opts) {
   lm._ssdRoute = [];
   const P = (pts || []).map(p => ({ lat: (p.latitude != null ? p.latitude : p.lat),
                                     lng: (p.longitude != null ? p.longitude : p.lng),
-                                    t: toMs(p.created_at || p.last_seen || p.recorded_at || p.at || p.time) }))
+                                    t: toMs(p.created_at || p.last_seen || p.recorded_at || p.at || p.time), late: !!p.uploaded_late, act: p.activity || null }))
     .filter(p => p.lat != null && p.lng != null && !isNaN(p.lat) && !isNaN(p.lng));
   if (!P.length) return out;
   out.points = P; out.path = P.map(p => [p.lat, p.lng]);
   const GAP = 150 * 1000;   // pings more than 2.5 min apart = the officer was offline
   const popupHtml = (p) => {
-    const d = toDate(p.t);
+    const d = new Date(p.t);            // p.t is already epoch-ms (toMs above) — toDate() would re-parse it as text
     const ok = !isNaN(d.getTime());
     const when = ok
       ? '<b>' + d.toLocaleTimeString('en-IN', { timeZone: IST_TZ, hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '</b><br>'
         + d.toLocaleDateString('en-IN', { timeZone: IST_TZ }) + '<br>'
       : '<span style="color:#64748b">Time not recorded</span><br>';
+    const late = p.late ? '<span style="color:#64748b;font-size:11px">recorded offline · uploaded later</span><br>' : '';
+    const ACT = { still: 'Stopped', walking: 'Walking', running: 'Running', cycling: 'Cycling', vehicle: 'On vehicle' };
+    const act = p.act && ACT[p.act] ? '<span style="color:#64748b;font-size:11px">' + ACT[p.act] + '</span><br>' : '';
     return '<div style="font-family:sans-serif;font-size:12.5px;color:#111;line-height:1.5">'
-      + when + p.lat.toFixed(6) + ', ' + p.lng.toFixed(6) + '</div>';
+      + when + act + late + p.lat.toFixed(6) + ', ' + p.lng.toFixed(6) + '</div>';
   };
+  // Road-snapped route (Mapbox Map Matching): draw it on the roads; the raw GPS line stays as an
+  // invisible, clickable layer so tapping the route still shows each point's time.
+  const roads = Array.isArray(opts.snapped) && opts.snapped.some(sg => sg.snapped);
+  if (roads) opts.snapped.forEach(sg => {
+    const ln = L.polyline(sg.coords, sg.snapped ? { color: '#2563EB', weight: 5, opacity: .9 } : { color: '#2563EB', weight: 3, opacity: .55, dashArray: '6 6' }).addTo(lm);
+    out.layers.push(ln);
+  });
   let run = [P[0]];
   const flush = () => {
     if (run.length >= 2) {
-      const ln = L.polyline(run.map(p => [p.lat, p.lng]), { color: '#2563EB', weight: 5, opacity: .9 }).addTo(lm);
+      const ln = L.polyline(run.map(p => [p.lat, p.lng]), roads ? { color: '#2563EB', weight: 16, opacity: 0 } : { color: '#2563EB', weight: 5, opacity: .9 }).addTo(lm);
       const rc = run.slice();
       ln.on('click', (e) => {
         let b = rc[0], bd = Infinity;
@@ -526,7 +551,8 @@ function drawRouteLeaflet(gmap, pts, opts) {
   const step = Math.max(1, Math.floor(P.length / 180));   // cap clickable dots ~180
   for (let i = 0; i < P.length; i += step) {
     const p = P[i];
-    const dot = L.circleMarker([p.lat, p.lng], { radius: 3.5, color: '#1D4ED8', fillColor: '#3B82F6', fillOpacity: .9, weight: 1 }).addTo(lm);
+    const dot = L.circleMarker([p.lat, p.lng], roads ? { radius: 2.5, color: '#1D4ED8', fillColor: '#93C5FD', fillOpacity: .8, weight: 1, opacity: .6 }
+      : { radius: 3.5, color: '#1D4ED8', fillColor: '#3B82F6', fillOpacity: .9, weight: 1 }).addTo(lm);
     dot.on('click', () => L.popup().setLatLng([p.lat, p.lng]).setContent(popupHtml(p)).openOn(lm));
     out.layers.push(dot);
   }
@@ -2605,20 +2631,24 @@ function LiveMap({ config }) {
           const pos = { lat: o.latitude, lng: o.longitude };
           const on = isOnline(o.last_seen);
           const prev = lastPos.current[o.officer_id];
-          const heading = (prev && (prev.lat !== pos.lat || prev.lng !== pos.lng)) ? bearingDeg(prev, pos) : (prev ? prev.hd : 0);
+          // Direction: from the server (bearing over the last real movement ≥15 m — jitter-proof), else
+          // from our own previous sighting if it moved enough.
+          const jump = prev ? distKm(prev, pos) * 1000 : 0;
+          const heading = o.heading != null ? o.heading : (prev && jump >= 15 ? bearingDeg(prev, pos) : (prev ? prev.hd : null));
+          const moving = o.moving != null ? o.moving : jump >= 15;
           const devNote = o.checkin_device ? ('\nChecked in from: ' + (o.checkin_platform ? o.checkin_platform + ' · ' : '') + o.checkin_device) : '\nNot checked in today';
           const title = o.name + (on ? ' · live' : ' · offline ' + agoLabel(o.last_seen)) + devNote;
           let gm = markers.current[o.officer_id];
           if (!gm) {
             // first sighting — drop the pin where they are
             gm = markers.current[o.officer_id] = new g.maps.Marker({ position: pos, map: map.current, title });
-            gm._m.setIcon(fosDivIcon(initials(o.name), heading, on));
+            gm._m.setIcon(fosDivIcon(initials(o.name), heading, on, moving));
             gm._m.setLatLng([pos.lat, pos.lng]);
             // Tap a pin → open that officer's today route + visits + profile.
             const oid = o.officer_id;
             try { gm._m.on('click', () => openOfficerRef.current(oid)); } catch (e) {}
           } else {
-            gm._m.options.title = title; try { gm._m.setIcon(fosDivIcon(initials(o.name), heading, on)); } catch (e) {}
+            gm._m.options.title = title; try { gm._m.setIcon(fosDivIcon(initials(o.name), heading, on, moving)); } catch (e) {}
             if (on) animateMarker(gm._m, pos.lat, pos.lng, 900);   // glide to the new fix, Swiggy-style
             else gm._m.setLatLng([pos.lat, pos.lng]);
           }
@@ -3141,6 +3171,7 @@ function RouteHistoryModal({ officer, config, onClose }) {
   const mapEl = useRef(null); const map = useRef(null); const routeObj = useRef(null);
   const mover = useRef(null); const timer = useRef(null); const pathRef = useRef([]); const idx = useRef(0);
   const [dates, setDates] = useState(null); const [selDate, setSelDate] = useState(''); const [info, setInfo] = useState(null);
+  const [snapInfo, setSnapInfo] = useState(null);   // road-snapped route summary (Mapbox)
   const [nokey, setNokey] = useState(false); const [playing, setPlaying] = useState(false); const [speed, setSpeed] = useState(2); const [ready, setReady] = useState(false);
   const visitMks = useRef([]); const [dayVisits, setDayVisits] = useState(null); const [selVisit, setSelVisit] = useState(null);
   useEffect(() => {
@@ -3184,7 +3215,11 @@ function RouteHistoryModal({ officer, config, onClose }) {
       }
       if (map.current && window.google) {
         const g = window.google;
-        const r = drawRouteLeaflet(map.current, pts);
+        // Draw on the roads when road-snapping is set up (falls back to raw GPS silently).
+        let snap = null;
+        try { snap = await api(`/api/tracking/officer/${officer.id}/route-snapped?date=${selDate}`); } catch (e) { snap = null; }
+        const r = drawRouteLeaflet(map.current, pts, { snapped: snap && snap.snapped ? snap.segments : null });
+        setSnapInfo(snap);
         routeObj.current = r; pathRef.current = r.path; idx.current = 0;
         if (r.path.length) {
           mover.current = new g.maps.Marker({ position: r.path[0], map: map.current, zIndex: 999,
@@ -3230,6 +3265,9 @@ function RouteHistoryModal({ officer, config, onClose }) {
           </div>}
           {info && <div className="stat-row"><span className="k">Selected day</span>
             <b>{info.points} pts{info.distance_km != null ? ` · ${info.distance_km} km` : ''}{info.first_seen ? ` · ${info.first_seen}–${info.last_seen}` : ''}</b></div>}
+          {snapInfo && <div className="muted" style={{ fontSize: 12, margin: '2px 0 6px' }}>{snapInfo.snapped
+            ? <>🛣 Drawn on the roads{snapInfo.snapped_km != null ? ` · ${snapInfo.snapped_km} km on roads (raw GPS ${snapInfo.raw_km} km)` : ''}{snapInfo.reason ? ` · ${snapInfo.reason}` : ''}</>
+            : (snapInfo.has_token ? (snapInfo.reason || 'No road match for this day — showing raw GPS.') : null)}</div>}
           <DayVisitsList data={dayVisits} onPick={setSelVisit} />
         </>}
       </div>
@@ -4800,13 +4838,14 @@ function FOLiveMap({ config }) {
         watch.current = navigator.geolocation.watchPosition(pos => {
           const p = { lat: pos.coords.latitude, lng: pos.coords.longitude }; const r = pos.coords.accuracy || 30;
           const prev = lastMe.current; const moved = prev && (prev.lat !== p.lat || prev.lng !== p.lng);
-          const heading = moved ? bearingDeg(prev, p) : (prev ? prev.hd : 0);
+          const real = prev && distKm(prev, p) * 1000 >= 8;           // ignore GPS jitter for direction
+          const heading = real ? bearingDeg(prev, p) : (prev ? prev.hd : null);
           if (me.current) {
-            try { me.current._m.setIcon(fosDivIcon('You', heading)); } catch (e) {}
+            try { me.current._m.setIcon(fosDivIcon('You', heading, true, !!real)); } catch (e) {}
             if (moved) animateMarker(me.current._m, p.lat, p.lng, 900); else me.current._m.setLatLng([p.lat, p.lng]);
           } else {
             me.current = new g.maps.Marker({ position: p, map: map.current, zIndex: 999, title: 'You' });
-            try { me.current._m.setIcon(fosDivIcon('You', heading)); me.current._m.setZIndexOffset(900); } catch (e) {}
+            try { me.current._m.setIcon(fosDivIcon('You', heading, true, !!real)); me.current._m.setZIndexOffset(900); } catch (e) {}
             map.current.setCenter(p); map.current.setZoom(15);
           }
           // grow a live breadcrumb trail as I move
@@ -4814,7 +4853,7 @@ function FOLiveMap({ config }) {
             if (!myTrail.current) myTrail.current = window.L.polyline([[p.lat, p.lng]], { color: '#6BB6F0', weight: 4, opacity: .85, lineCap: 'round' }).addTo(map.current._map);
             else if (moved) myTrail.current.addLatLng([p.lat, p.lng]);
           }
-          lastMe.current = { lat: p.lat, lng: p.lng, hd: heading };
+          if (!prev || real) lastMe.current = { lat: p.lat, lng: p.lng, hd: heading };
           if (acc.current) { acc.current.setCenter(p); acc.current.setRadius(r); }
           else acc.current = new g.maps.Circle({ center: p, radius: r, map: map.current, fillColor: '#6BB6F0', fillOpacity: .12, strokeColor: '#6BB6F0', strokeOpacity: .4, strokeWeight: 1 });
         }, () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
