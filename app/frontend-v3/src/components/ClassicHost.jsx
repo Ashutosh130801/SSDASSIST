@@ -143,10 +143,34 @@ export default function ClassicHost({ user, mode, palette, moduleId, onView, onR
       const now = Date.now(); if (now - lastFwd < 4000) return; lastFwd = now;
       const d = doc(); if (d && d.defaultView) { try { d.defaultView.dispatchEvent(new Event(e.type === 'keydown' ? 'keydown' : 'mousemove')); } catch { /* ignore */ } }
     };
+    // Mouse wheel (notched wheels on desktop PCs): scroll the nearest scrollable area ourselves, so it
+    // works the same everywhere — touchpads (precise, many small deltas) keep the browser's own scrolling.
+    const isMouseWheel = (e) => e.deltaMode === 1 || e.deltaMode === 2
+      || (typeof e.wheelDeltaY === 'number' && e.wheelDeltaY !== 0 && Math.abs(e.wheelDeltaY) % 120 === 0 && Math.abs(e.deltaY) >= 50);
+    const roomFor = (n, dy) => (dy > 0 ? n.scrollTop + n.clientHeight < n.scrollHeight - 1 : n.scrollTop > 0);
+    const scrollerFor = (el, dy) => {
+      for (let n = el; n && n.nodeType === 1 && n !== document.documentElement; n = n.parentElement) {
+        const cs = getComputedStyle(n);
+        if (/(auto|scroll|overlay)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1 && roomFor(n, dy)) return n;
+      }
+      return null;
+    };
+    const wheel = (e) => {
+      if (e.ctrlKey || e.defaultPrevented || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !isMouseWheel(e)) return;
+      const t = e.target;
+      if (t && t.closest && t.closest('.leaflet-container, iframe, input[type="number"], [data-native-wheel]')) return;   // maps zoom, number inputs step
+      const dy = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? window.innerHeight : 1);
+      const sc = scrollerFor(t, dy);
+      if (!sc) return;
+      e.preventDefault();
+      sc.scrollBy({ top: dy, left: 0, behavior: 'auto' });
+    };
+    window.addEventListener('wheel', wheel, { passive: false });
     const acts = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'wheel'];
     acts.forEach(t => window.addEventListener(t, activity, { capture: true, passive: true }));
     return () => {
       acts.forEach(t => window.removeEventListener(t, activity, true));
+      window.removeEventListener('wheel', wheel);
       ro.disconnect(); clearInterval(tick); window.removeEventListener('resize', layout);
       window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerdown', down, true);
       window.removeEventListener('click', click, true);
@@ -164,6 +188,7 @@ export default function ClassicHost({ user, mode, palette, moduleId, onView, onR
     const canScroll = (el, dy, win) => {
       for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
         const cs = win.getComputedStyle(n);
+        if (cs.visibility === 'hidden' || cs.pointerEvents === 'none' || cs.display === 'none') continue;
         if (/(auto|scroll|overlay)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1) {
           if (dy > 0 ? n.scrollTop + n.clientHeight < n.scrollHeight - 1 : n.scrollTop > 0) return true;
         }
@@ -172,7 +197,7 @@ export default function ClassicHost({ user, mode, palette, moduleId, onView, onR
     };
     d.addEventListener('wheel', (e) => {
       if (e.ctrlKey) return;                                    // pinch-zoom
-      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1);
+      const dy = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? window.innerHeight : 1);
       const dx = e.deltaX * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerWidth : 1);
       if (Math.abs(dy) >= Math.abs(dx) && canScroll(e.target, dy, d.defaultView)) return;   // a classic list/modal scrolls itself
       if (Math.abs(dx) > Math.abs(dy)) return;
