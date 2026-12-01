@@ -11,6 +11,7 @@ import { cx, fmtDate, fmtTime, inr, inrShort, istToday, num, roleName } from '..
 import { Card, Kpi, Pill, Empty, Skeleton, useLoad, useToast } from '../components/ui.jsx';
 import { ModuleHead, Chips, Modal, Field, SearchBox, Avatar, useLive, useClassicUI, PopLayer } from './kit.jsx';
 import { useClassic } from '../lib/classic.jsx';
+import ArchiveSearch from './ArchiveSearch.jsx';
 
 const dt = (t) => (t ? `${fmtDate(t)} ${fmtTime(t)}` : '—');
 const MB4 = [['current', 'This month'], ['next', 'Next month'], ['last', 'Last month'], ['', 'All']];
@@ -162,6 +163,7 @@ export function Archive() {
       <ModuleHead icon={ArchiveIcon} title="Monthly Archive" sub="Everything that ran in a month — product-wise numbers, how it closed and per-staff performance">
         <button className="btn primary" disabled={!period || zip} onClick={dlZip}><Package />{zip ? 'Preparing ZIP…' : 'Download month (ZIP)'}</button>
       </ModuleHead>
+      {periods && periods.length > 0 && <ArchiveSearch periods={periods} />}
       {!periods ? <Skeleton h={240} /> : !periods.length ? <Empty icon={ArchiveIcon} title="No months uploaded yet" /> : <>
         <div className="card toolbar-card rise"><div className="row wrap" style={{ gap: 8 }}>
           <select className="select" value={period} onChange={e => setPeriod(e.target.value)}>{periods.map(p => <option key={p.period} value={p.period}>{pretty(p.period)} — {p.total} cases ({p.closed} closed)</option>)}</select>

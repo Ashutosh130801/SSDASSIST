@@ -343,3 +343,161 @@ def export_month(period: str, include_mis: bool = True, db: Session = Depends(ge
     return StreamingResponse(stream(), media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="RecoverIQ_Archive_{period}.zip"',
                                       "Content-Length": str(size)})
+
+
+# ---------------------------------------------------------------- case search (all months)
+from fastapi import HTTPException                       # noqa: E402
+from sqlalchemy import String as _Str, cast as _cast, func as _func, or_ as _or   # noqa: E402
+
+_C = models.Case
+
+
+def _digits(s: str) -> str:
+    return "".join(ch for ch in str(s or "") if ch.isdigit())
+
+
+def _uname(u):
+    if not u:
+        return None
+    return {"id": u.id, "name": u.name, "emp_code": u.emp_code, "role": u.role, "phone": getattr(u, "phone", None),
+            "label": f"{u.name}{' (' + u.emp_code + ')' if u.emp_code else ''}"}
+
+
+@router.get("/search-options")
+def search_options(db: Session = Depends(get_db), admin: models.User = Depends(require_roles("admin"))):
+    """Portfolios (bank · product) and portfolio locations present in ANY month — for the search filters."""
+    rows = db.query(_C.bank, _C.product, _C.branch, _func.count(_C.id)).filter(_C.removed.isnot(True)) \
+        .group_by(_C.bank, _C.product, _C.branch).all()
+    ports, locs = {}, {}
+    for b, p, br, n in rows:
+        k = f"{b or '—'}|{p or '—'}"
+        ports[k] = ports.get(k, 0) + n
+        if br and str(br).strip():
+            key = str(br).strip().upper()
+            locs[key] = locs.get(key, 0) + n
+    return {"portfolios": [{"key": k, "bank": k.split('|')[0], "product": k.split('|')[1], "count": n} for k, n in sorted(ports.items())],
+            "locations": [{"name": k, "count": n} for k, n in sorted(locs.items())]}
+
+
+@router.get("/search")
+def search_cases(q: str, portfolio: str | None = None, branch: str | None = None, period: str | None = None,
+                 limit: int = 100, db: Session = Depends(get_db), admin: models.User = Depends(require_roles("admin"))):
+    """Find any case ever uploaded — every month, closed or open — by customer name, card no, account no,
+    phone (any of them), loan / reference numbers, pincode, address, vehicle no, or any value in the
+    uploaded file's extra columns. Optional: one or more portfolios (BANK|PRODUCT, comma-separated),
+    portfolio location(s), and a month."""
+    term = (q or "").strip()
+    if len(term) < 2:
+        raise HTTPException(status_code=400, detail="Type at least 2 characters to search")
+    low = term.lower()
+    like = f"%{low}%"
+    dg = _digits(term)
+    lc = lambda col: _func.lower(_func.coalesce(col, ""))   # noqa: E731
+    conds = [lc(c).like(like) for c in (_C.customer_name, _C.card_no, _C.account_no, _C.phone, _C.alt_phone, _C.new_phone,
+                                        _C.address, _C.address2, _C.address3, _C.new_address, _C.pincode, _C.vehicle_num,
+                                        _C.caller_name, _C.fos_name, _C.team_lead)]
+    if len(dg) >= 5:          # phone / card typed with spaces or dashes — match on digits only
+        strip = lambda col: _func.replace(_func.replace(_func.replace(_func.coalesce(col, ""), " ", ""), "-", ""), "+91", "")  # noqa: E731
+        conds += [strip(c).like(f"%{dg}%") for c in (_C.phone, _C.alt_phone, _C.new_phone, _C.card_no, _C.account_no)]
+    conds.append(_func.lower(_cast(_C.extra, _Str)).like(like))          # any uploaded column
+    qry = db.query(_C).filter(_C.removed.isnot(True), _or(*conds))
+    if portfolio:
+        pairs = [p.split("|", 1) for p in portfolio.split(",") if "|" in p]
+        if pairs:
+            qry = qry.filter(_or(*[(_C.bank == b) & (_C.product == p) for b, p in pairs]))
+    if branch:
+        brs = [x.strip().lower() for x in branch.split(",") if x.strip()]
+        if brs:
+            qry = qry.filter(_func.lower(_func.trim(_C.branch)).in_(brs))
+    if period:
+        qry = qry.filter(_C.period == period)
+    lim = max(1, min(int(limit or 100), 300))
+    total = qry.count()
+    cases = qry.order_by(_C.period.desc(), _C.customer_name).limit(lim).all()
+    ids = {i for c in cases for i in (c.assigned_fos_id, c.assigned_caller_id) if i}
+    users = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(ids)).all()} if ids else {}
+
+    def where(c):
+        for label, v in (("Name", c.customer_name), ("Card no", c.card_no), ("Account no", c.account_no),
+                         ("Phone", c.phone), ("Alt phone", c.alt_phone), ("New phone", c.new_phone),
+                         ("Pincode", c.pincode), ("Vehicle no", c.vehicle_num), ("Address", c.address)):
+            s = str(v or "")
+            if s and (low in s.lower() or (len(dg) >= 5 and dg in _digits(s))):
+                return label
+        if isinstance(c.extra, dict):
+            for k, v in c.extra.items():
+                if low in str(v or "").lower():
+                    return str(k)
+        return "Other field"
+
+    out = []
+    for c in cases:
+        f, cl = users.get(c.assigned_fos_id), users.get(c.assigned_caller_id)
+        out.append({"id": c.id, "period": c.period, "customer": c.customer_name, "card_no": c.card_no,
+                    "account_no": c.account_no, "phone": c.phone, "bank": c.bank, "product": c.product,
+                    "branch": c.branch, "enr": _d(c.enr), "stab": _d(c.stab_amount), "paid_status": c.paid_status,
+                    "status": c.status, "closed": bool(c.close_date and c.close_date < date.today()),
+                    "fos": (f and _uname(f)["label"]) or c.fos_name, "caller": (cl and _uname(cl)["label"]) or c.caller_name,
+                    "team_lead": c.team_lead, "matched": where(c)})
+    return {"total": total, "shown": len(out), "rows": out}
+
+
+def _tl_user(db, c, caller, fos):
+    """The team lead for a case: the file's TL (by employee code or name), else the caller's / FOS's TL."""
+    t = (c.team_lead or "").strip()
+    U = models.User
+    if t:
+        u = db.query(U).filter(_or(_func.lower(U.emp_code) == t.lower(), _func.lower(U.tl_emp_code) == t.lower(),
+                                   _func.lower(_func.trim(U.name)) == t.lower())).first()
+        if u:
+            return u
+    for p in (caller, fos):
+        if p and p.team_lead_id:
+            return db.get(U, p.team_lead_id)
+    return None
+
+
+@router.get("/case/{case_id}")
+def case_full(case_id: int, db: Session = Depends(get_db), admin: models.User = Depends(require_roles("admin"))):
+    """Everything about one case (any month): all uploaded fields, amounts, status, the FOS / caller /
+    team lead / joint FOS linked to it (name, ID, phone), and its call + visit history."""
+    c = db.get(_C, case_id)
+    if not c:
+        raise HTTPException(status_code=404, detail="Case not found")
+    U = models.User
+    fos = db.get(U, c.assigned_fos_id) if c.assigned_fos_id else None
+    caller = db.get(U, c.assigned_caller_id) if c.assigned_caller_id else None
+    joint = db.get(U, c.joint_fos_id) if c.joint_fos_id else None
+    tl = _tl_user(db, c, caller, fos)
+    skip = {"extra", "latitude2", "longitude2", "latitude3", "longitude3", "geo_lat", "geo_lng", "address_clean"}
+    fields = {}
+    for col in _C.__table__.columns:
+        if col.name in skip:
+            continue
+        v = getattr(c, col.name)
+        if v is None or v == "":
+            continue
+        if hasattr(v, "isoformat"):
+            v = v.isoformat()
+        elif not isinstance(v, (int, float, bool, str)):
+            v = float(v) if hasattr(v, "__float__") else str(v)
+        fields[col.name] = v
+    calls = db.query(models.CallLog).filter(models.CallLog.case_id == c.id).order_by(models.CallLog.created_at.desc()).limit(50).all()
+    visits = db.query(models.Visit).filter(models.Visit.case_id == c.id).order_by(models.Visit.created_at.desc()).limit(50).all()
+    who = {u.id: u for u in db.query(U).filter(U.id.in_({x.caller_id for x in calls} | {x.officer_id for x in visits} or {-1})).all()}
+    return {
+        "case": fields,
+        "extra": c.extra if isinstance(c.extra, dict) else {},
+        "people": {
+            "fos": _uname(fos), "fos_in_file": c.fos_name, "caller": _uname(caller), "caller_in_file": c.caller_name,
+            "team_lead": _uname(tl), "team_lead_in_file": c.team_lead, "joint_fos": _uname(joint),
+            "previous_fos": _uname(db.get(U, c.esc_prev_fos_id)) if c.esc_prev_fos_id else None,
+            "previous_caller": _uname(db.get(U, c.esc_prev_caller_id)) if c.esc_prev_caller_id else None,
+        },
+        "calls": [{"at": x.created_at.isoformat() if x.created_at else None, "by": who.get(x.caller_id) and who[x.caller_id].name,
+                   "disposition": x.disposition, "ptp_amount": _d(x.ptp_amount),
+                   "ptp_date": x.ptp_date.isoformat() if x.ptp_date else None, "note": x.note} for x in calls],
+        "visits": [{"at": x.created_at.isoformat() if x.created_at else None, "by": who.get(x.officer_id) and who[x.officer_id].name,
+                    "disposition": x.disposition, "paid": bool(x.paid), "amount": _d(x.amount_collected),
+                    "person_moved": bool(x.person_moved), "note": x.note} for x in visits],
+    }

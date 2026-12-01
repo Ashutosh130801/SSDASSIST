@@ -7136,6 +7136,114 @@ function AuditDetailModal({ row, onClose }) {
 }
 
 /* ============================== Monthly Archive (admin only) ============================== */
+/* ---- Monthly Archive → case search across every month ---- */
+const AS_LABELS = { customer_name: 'Customer name', card_no: 'Card no', account_no: 'Account no', phone: 'Phone', alt_phone: 'Alt phone', new_phone: 'New phone',
+  bank: 'Bank', product: 'Product', segment: 'Segment', branch: 'Location', period: 'Month', bucket: 'Bucket', cycle: 'Cycle',
+  enr: 'ENR', stab_amount: 'STAB', norm_amount: 'NORM', total_outstanding: 'TOS', principal_outstanding: 'POS', min_amount_due: 'Min amount due',
+  received_amount: 'Received', pending_amount: 'Pending', funding_amount: 'Funding amount', rollback_amount: 'Rollback', norm_stab: 'NORM / STAB',
+  status: 'Status', paid_status: 'Paid status', disposition: 'Disposition', final_status: 'Final status', remarks: 'Remarks',
+  address: 'Address 1', address2: 'Address 2', address3: 'Address 3', new_address: 'New address', pincode: 'Pincode', pincode2: 'Pincode 2', pincode3: 'Pincode 3',
+  vehicle_type: 'Vehicle type', brand: 'Brand', vehicle_num: 'Vehicle no', old_new: 'Old / New', team: 'Area / team', cat: 'Category',
+  close_date: 'Close date', closing_type: 'Closing type', follow_up_date: 'Follow-up date', last_contacted_at: 'Last contacted',
+  auto_debit: 'Auto-debit', escalated: 'Escalated', flagged: 'Flagged', flag_reason: 'Flag reason', visited: 'Visited' };
+const AS_MONEY = ['enr', 'stab_amount', 'norm_amount', 'total_outstanding', 'principal_outstanding', 'min_amount_due', 'received_amount', 'pending_amount', 'funding_amount', 'rollback_amount'];
+const AS_HIDE = ['id', 'assigned_fos_id', 'assigned_caller_id', 'joint_fos_id', 'escalated_to', 'escalated_by', 'esc_prev_fos_id', 'esc_prev_caller_id', 'removed', 'removed_by',
+  'updated_by', 'joint_assigned_by', 'branch_explicit', 'paid_locked', 'latitude', 'longitude', 'geo_precision', 'geo_precision2', 'geo_precision3', 'location_source',
+  'geo_attempted_at', 'location_updated_at', 'digipin', 'caller_name', 'fos_name', 'team_lead'];
+const asMonth = p => { if (!p) return '—'; const [y, m] = String(p).split('-'); return MONTHS[Number(m) - 1] + ' ' + y; };
+function ArchiveCaseSearch({ periods }) {
+  const [opts, setOpts] = useState(null);
+  const [q, setQ] = useState(''); const [ports, setPorts] = useState([]); const [locs, setLocs] = useState([]); const [month, setMonth] = useState('');
+  const [res, setRes] = useState(null); const [busy, setBusy] = useState(false); const [open, setOpen] = useState(null);
+  useEffect(() => { api('/api/archive/search-options').then(setOpts).catch(() => setOpts({ portfolios: [], locations: [] })); }, []);
+  const run = async () => {
+    if (q.trim().length < 2) { toast('Type at least 2 characters — a name, card no, account no or phone', 'err'); return; }
+    setBusy(true);
+    try {
+      const p = new URLSearchParams({ q: q.trim(), limit: '200' });
+      if (ports.length) p.set('portfolio', ports.join(',')); if (locs.length) p.set('branch', locs.join(',')); if (month) p.set('period', month);
+      setRes(await api('/api/archive/search?' + p.toString()));
+    } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
+  };
+  const n = v => Number(v || 0).toLocaleString('en-IN');
+  return <div className="glass card" style={{ padding: 14, marginBottom: 12 }}>
+    <div className="section-h"><h3 style={{ margin: 0 }}>🔎 Case search — all months</h3></div>
+    <p className="muted" style={{ fontSize: 12.5, margin: '4px 0 8px' }}>Find any case ever uploaded — by name, card no, account no, phone, address, pincode, vehicle no or any column from the upload file. Leave portfolio / location / month empty to search everything.</p>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <input className="input" style={{ flex: '1 1 280px', maxWidth: 420 }} placeholder="Search name, card no, account no, phone…" value={q}
+        onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') run(); }} />
+      <select className="input" style={{ maxWidth: 240 }} value="" onChange={e => { const v = e.target.value; if (v && ports.indexOf(v) < 0) setPorts(ports.concat([v])); }}>
+        <option value="">{ports.length ? '+ add portfolio' : 'All portfolios ▾'}</option>
+        {((opts && opts.portfolios) || []).map(p => <option key={p.key} value={p.key}>{p.bank} · {p.product} ({n(p.count)})</option>)}</select>
+      <select className="input" style={{ maxWidth: 220 }} value="" onChange={e => { const v = e.target.value; if (v && locs.indexOf(v) < 0) setLocs(locs.concat([v])); }}>
+        <option value="">{locs.length ? '+ add location' : 'All locations ▾'}</option>
+        {((opts && opts.locations) || []).map(l => <option key={l.name} value={l.name}>{l.name} ({n(l.count)})</option>)}</select>
+      <select className="input" style={{ maxWidth: 170 }} value={month} onChange={e => setMonth(e.target.value)}>
+        <option value="">All months</option>{(periods || []).map(p => <option key={p.period} value={p.period}>{asMonth(p.period)}</option>)}</select>
+      <button className="btn gold" disabled={busy} onClick={run}>{busy ? 'Searching…' : 'Search'}</button>
+      {(res || ports.length || locs.length || month) && <button className="btn ghost sm" onClick={() => { setRes(null); setPorts([]); setLocs([]); setMonth(''); setQ(''); }}>✕ Clear</button>}
+    </div>
+    {(ports.length > 0 || locs.length > 0) && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+      {ports.map(p => <span key={p} className="pill">{p.replace('|', ' · ')} <a style={{ cursor: 'pointer' }} onClick={() => setPorts(ports.filter(x => x !== p))}>✕</a></span>)}
+      {locs.map(l => <span key={l} className="pill">📍 {l} <a style={{ cursor: 'pointer' }} onClick={() => setLocs(locs.filter(x => x !== l))}>✕</a></span>)}</div>}
+    {res && (res.rows.length ? <>
+      <div className="muted" style={{ fontSize: 12.5, margin: '10px 0 6px' }}>{n(res.total)} match{res.total === 1 ? '' : 'es'}{res.total > res.shown ? ' — showing first ' + n(res.shown) + ', narrow the search to see the rest' : ''}. Click a case for full details.</div>
+      <div className="tablewrap" style={{ maxHeight: 420, overflow: 'auto' }}><table style={{ fontSize: 12.5 }}><thead><tr>
+        <th>Month</th><th>Customer</th><th>Card / account</th><th>Phone</th><th>Portfolio</th><th>Location</th><th>ENR</th><th>Status</th><th>FOS</th><th>Caller</th><th>TL</th><th>Matched on</th></tr></thead>
+        <tbody>{res.rows.map(r => <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => setOpen(r.id)}>
+          <td>{asMonth(r.period)}{r.closed && <span className="pill" style={{ marginLeft: 4 }}>closed</span>}</td><td><b>{r.customer || '—'}</b></td>
+          <td className="mono">{r.card_no || r.account_no || '—'}</td><td className="mono">{r.phone || '—'}</td><td>{r.bank} · {r.product}</td><td>{r.branch || '—'}</td>
+          <td className="mono">{INR(r.enr)}</td><td>{r.paid_status || r.status || '—'}</td><td>{r.fos || '—'}</td><td>{r.caller || '—'}</td><td>{r.team_lead || '—'}</td>
+          <td><span className="pill">{r.matched}</span></td></tr>)}</tbody></table></div></>
+      : <div className="muted" style={{ padding: 12 }}>No case matches. Try fewer characters, another spelling, or remove the portfolio / location filter.</div>)}
+    {open && <ArchiveCaseFull id={open} onClose={() => setOpen(null)} />}
+  </div>;
+}
+function ArchiveCaseFull({ id, onClose }) {
+  useBackClose(true, onClose);
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [drawer, setDrawer] = useState(null);
+  useEffect(() => { api('/api/archive/case/' + id).then(setD).catch(e => setErr(e.message)); }, [id]);
+  const c = (d && d.case) || {}; const pe = (d && d.people) || {};
+  const order = Object.keys(AS_LABELS);
+  const keys = Object.keys(c).filter(k => AS_HIDE.indexOf(k) < 0).sort((a, b) => (order.indexOf(a) < 0 ? 999 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 999 : order.indexOf(b)));
+  const fv = (k, v) => AS_MONEY.indexOf(k) >= 0 ? INR2(v) : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : k === 'period' ? asMonth(v)
+    : /_(at|date)$/.test(k) && v ? fmtDT(v) : String(v);
+  const P = ({ label, p, file }) => (!p && !file) ? null : <div style={{ padding: 10, borderRadius: 12, background: 'rgba(127,127,127,.08)' }}>
+    <div className="muted" style={{ fontSize: 11.5 }}>{label}</div><b>{p ? p.label : file}</b>
+    {p && p.phone && <div style={{ fontSize: 12 }}>📞 <a href={'tel:' + p.phone}>{p.phone}</a></div>}
+    {p && file && String(file).trim().toLowerCase() !== String(p.name || '').toLowerCase() && <div className="muted" style={{ fontSize: 11.5 }}>In upload file: {file}</div>}
+    {!p && file && <div className="muted" style={{ fontSize: 11.5 }}>from the upload file (not linked to a login)</div>}</div>;
+  const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '4px 14px' };
+  const cell = { padding: '6px 0', borderBottom: '1px solid var(--stroke-soft)', fontSize: 13, overflowWrap: 'anywhere' };
+  return <div className="modal-bg" onClick={onClose}><div className="modal glass" onClick={e => e.stopPropagation()} style={{ maxWidth: 980, width: '96%', maxHeight: '94vh', overflow: 'auto' }}>
+    <div className="section-h"><h3>{d ? (c.customer_name || 'Case') + ' — ' + asMonth(c.period) : 'Loading case…'}</h3>
+      <div style={{ display: 'flex', gap: 6 }}>{d && <button className="btn sm gold" onClick={async () => { try { setDrawer(await api('/api/cases/' + id)); } catch (e) { toast(e.message, 'err'); } }}>Open in case drawer</button>}
+        <button className="btn ghost sm" onClick={onClose}>✕</button></div></div>
+    {err ? <div style={{ color: 'var(--bad)' }}>{err}</div> : !d ? <Loader /> : <>
+      <div className="muted" style={{ fontSize: 12.5, marginBottom: 8 }}>{[c.bank, c.product, c.branch, c.card_no || c.account_no].filter(Boolean).join(' · ')}</div>
+      <h4 style={{ margin: '8px 0' }}>👥 People on this case</h4>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: 8 }}>
+        <P label="FOS (allocated)" p={pe.fos} file={pe.fos_in_file} /><P label="Caller (allocated)" p={pe.caller} file={pe.caller_in_file} />
+        <P label="Team lead" p={pe.team_lead} file={pe.team_lead_in_file} /><P label="Joint FOS" p={pe.joint_fos} />
+        <P label="Previous FOS (escalated from)" p={pe.previous_fos} /><P label="Previous caller (escalated from)" p={pe.previous_caller} /></div>
+      <h4 style={{ margin: '14px 0 6px' }}>📄 Case details</h4>
+      <div style={grid}>{keys.map(k => <div key={k} style={cell}><div className="muted" style={{ fontSize: 11.5 }}>{AS_LABELS[k] || k.replace(/_/g, ' ')}</div><b>{fv(k, c[k])}</b></div>)}</div>
+      {Object.keys(d.extra || {}).length > 0 && <><h4 style={{ margin: '14px 0 6px' }}>📎 Other columns from the upload file</h4>
+        <div style={grid}>{Object.entries(d.extra).filter(([k, v]) => String(k).charAt(0) !== '_' && v !== null && v !== '').map(([k, v]) =>
+          <div key={k} style={cell}><div className="muted" style={{ fontSize: 11.5 }}>{k}</div><b>{typeof v === 'object' ? JSON.stringify(v) : String(v)}</b></div>)}</div></>}
+      <h4 style={{ margin: '14px 0 6px' }}>📞 Calls ({d.calls.length})</h4>
+      {d.calls.length ? <div className="tablewrap" style={{ maxHeight: 240, overflow: 'auto' }}><table style={{ fontSize: 12.5 }}><thead><tr><th>When</th><th>By</th><th>Disposition</th><th>PTP</th><th>PTP date</th><th>Note</th></tr></thead>
+        <tbody>{d.calls.map((x, i) => <tr key={i}><td>{fmtDT(x.at)}</td><td>{x.by || '—'}</td><td>{x.disposition || '—'}</td><td className="mono">{x.ptp_amount ? INR(x.ptp_amount) : '—'}</td><td>{x.ptp_date ? String(x.ptp_date).slice(0, 10) : '—'}</td><td>{x.note || '—'}</td></tr>)}</tbody></table></div>
+        : <div className="muted" style={{ fontSize: 13 }}>No calls logged.</div>}
+      <h4 style={{ margin: '14px 0 6px' }}>🚶 Visits ({d.visits.length})</h4>
+      {d.visits.length ? <div className="tablewrap" style={{ maxHeight: 240, overflow: 'auto' }}><table style={{ fontSize: 12.5 }}><thead><tr><th>When</th><th>By</th><th>Disposition</th><th>Collected</th><th>Note</th></tr></thead>
+        <tbody>{d.visits.map((x, i) => <tr key={i}><td>{fmtDT(x.at)}</td><td>{x.by || '—'}</td><td>{x.disposition || '—'}{x.person_moved ? ' · person moved' : ''}</td><td className="mono">{x.paid ? INR(x.amount) : '—'}</td><td>{x.note || '—'}</td></tr>)}</tbody></table></div>
+        : <div className="muted" style={{ fontSize: 13 }}>No visits logged.</div>}
+    </>}
+    {drawer && <CaseDrawer c={drawer} onClose={() => setDrawer(null)} onChanged={() => {}} />}
+  </div></div>;
+}
+
 function ArchiveView({ user }) {
   const [periods, setPeriods] = useState(null);
   const [period, setPeriod] = useState('');
@@ -7165,6 +7273,7 @@ function ArchiveView({ user }) {
         <span className="muted" style={{ fontSize: 13 }}>Admin-only history. Closed cases live here by month.</span></div>
       <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Pick a month to see everything that ran — product-wise numbers, how it closed (cycle / month-end / due date), and per-staff performance. Closed cases have already left the field/caller views.</p>
 
+      {periods && periods.length > 0 && <ArchiveCaseSearch periods={periods} />}
       {!periods ? <Loader /> : periods.length === 0 ? <div className="glass card muted" style={{ padding: 24, textAlign: 'center' }}>No months uploaded yet.</div> : (<>
         <div className="glass card" style={{ padding: 10, marginBottom: 12 }}>
           <div className="toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
