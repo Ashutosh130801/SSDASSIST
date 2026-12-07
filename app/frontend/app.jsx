@@ -11423,7 +11423,7 @@ const poErr = e => { try { const j = JSON.parse(e.message); return (j.message ||
 const Pill = ({ c, children }) => <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 8, color: c, background: 'color-mix(in srgb, ' + c + ' 12%, white)', whiteSpace: 'nowrap' }}>{children}</span>;
 
 // 🔒 Locked by the owner — the backend refuses every payout call too (SECTION_LOCKED in routers/payouts.py).
-const SALARY_LOCKED = true;
+const SALARY_LOCKED = false;   // unlocked by the owner (Dec 2026)
 function PayoutsView({ user }) {
   if (SALARY_LOCKED) return <div className="glass card" style={{ padding: 40, textAlign: 'center', maxWidth: 560, margin: '40px auto' }}>
     <div style={{ fontSize: 46 }}>🔒</div>

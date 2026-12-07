@@ -46,7 +46,7 @@ MODES = {"NEFT", "IMPS", "RTGS"}
 # 🔒 SECTION LOCKED by the owner until further notice. While True every payout endpoint (including the
 # webhook) refuses with 423 "Section locked" — no batch can be created, approved or sent, whatever the
 # .env says. Unlock only when the owner asks: set to False here AND SALARY_LOCKED in app.jsx.
-SECTION_LOCKED = True
+SECTION_LOCKED = False   # unlocked by the owner (Dec 2026). Live money still needs PAYOUT_ALLOW_LIVE.
 LOCKED_MSG = "🔒 Salary & Payslips section is locked. It will be enabled by the administrator."
 
 
