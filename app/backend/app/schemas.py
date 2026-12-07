@@ -58,6 +58,7 @@ class UserOut(UserBase):
     # Dual-role (caller/FOS who is also a team lead)
     also_team_lead: Optional[bool] = None
     ho_manager: Optional[bool] = None             # head-office user titled "Head Office Manager"
+    extra_perms: Optional[List[str]] = None       # admin tasks granted to this user (app/perms.py)
     tl_emp_code: Optional[str] = None
     # Dual-role (caller who also works field / field agent who also calls)
     also_field_agent: Optional[bool] = None

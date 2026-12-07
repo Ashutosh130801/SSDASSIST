@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { api, download } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
+import { hasPerm } from '../lib/perms.js';
 import { cx } from '../lib/format.js';
 import { Card, Pill, Empty, Skeleton, useLoad, useToast } from '../components/ui.jsx';
 import { ModuleHead, Modal, Field, SearchBox, ChartTip, chartColor, waHref, useClassicUI } from './kit.jsx';
@@ -274,7 +275,7 @@ export function Services() {
   const toast = useToast();
   const [q, setQ] = useState(''); const [open, setOpen] = useState(null);
   const { data, loading, reload } = useLoad(() => api('/api/services'), []);
-  if (user.role !== 'admin') return <><ModuleHead icon={Settings2} title="Services" /><Empty icon={Lock} title="Only Admin can manage services" /></>;
+  if (!hasPerm(user, 'services')) return <><ModuleHead icon={Settings2} title="Services" /><Empty icon={Lock} title="Only Admin can manage services" /></>;
   const list = Array.isArray(data) ? data : (data && data.services) || [];
   const save = async (key, body) => {
     try { await api('/api/services/' + key, { method: 'PUT', body }); toast('Saved'); await reload(); try { window.dispatchEvent(new CustomEvent('riq-services-changed')); } catch (e) { /* ignore */ } return true; }

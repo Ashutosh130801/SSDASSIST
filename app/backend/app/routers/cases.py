@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..database import get_db
-from ..deps import get_current_user, require_roles
+from ..deps import get_current_user, require_roles, admin_or_perm
 from ..allocation import run_allocation
 from ..config import get_settings
 from ..storage import resolve as resolve_photo
@@ -89,7 +89,7 @@ def apply_geocode_slot(case: models.Case, res: dict, slot: int) -> bool:
 @router.post("/geocode")
 def geocode(limit: int = 40, retry_failed: bool = False, month_bucket: str | None = None,
             db: Session = Depends(get_db),
-            admin: models.User = Depends(require_roles("admin"))):
+            admin: models.User = Depends(admin_or_perm("allocate"))):
     """Fill latitude/longitude for cases that only have an address/pincode, so they pin on the
     field map. Processes up to `limit` per call — call again while `remaining` > 0 (the web
     button loops this). Pass month_bucket='current' to geocode only this month's cases. Uses
@@ -189,7 +189,7 @@ def geocode(limit: int = 40, retry_failed: bool = False, month_bucket: str | Non
 
 @router.post("/geocode/rebuild")
 def geocode_rebuild(month_bucket: str | None = None, db: Session = Depends(get_db),
-                    admin: models.User = Depends(require_roles("admin"))):
+                    admin: models.User = Depends(admin_or_perm("allocate"))):
     """RE-ARM cases for a fresh geocode (e.g. to re-run them through the AI cleaner). Clears the
     'attempted' marker and the geocoded pin for every matching case so the next Geocode run processes
     them all again — INCLUDING ones already pinned. FOS field-captured pins (location_source='field')
@@ -220,7 +220,7 @@ def geocode_rebuild(month_bucket: str | None = None, db: Session = Depends(get_d
 
 @router.get("/geocode/status")
 def geocode_status(db: Session = Depends(get_db),
-                   admin: models.User = Depends(require_roles("admin"))):
+                   admin: models.User = Depends(admin_or_perm("allocate"))):
     """Counts for the admin geocode progress UI: how many cases still need a pin, and how many
     total have addresses to work with."""
     from .. import geocode as _geo
@@ -256,7 +256,7 @@ def geocode_status(db: Session = Depends(get_db),
 
 @router.delete("/all")
 def delete_all_cases(confirm: str = Query(""), db: Session = Depends(get_db),
-                     admin: models.User = Depends(require_roles("admin"))):
+                     admin: models.User = Depends(admin_or_perm("reset_cases"))):
     """DANGER: permanently remove every case and its visits/calls, so a fresh loading
     file can be uploaded from scratch. Requires ?confirm=DELETE-ALL. Staff and settings
     are untouched — only case data is wiped."""
@@ -1219,7 +1219,7 @@ def _case_for_read(db, user, case_id: int, log: bool = False):
 
 @router.post("", response_model=schemas.CaseOut)
 def create_case(body: schemas.CaseCreate, db: Session = Depends(get_db),
-                admin: models.User = Depends(require_roles("admin"))):
+                admin: models.User = Depends(admin_or_perm("allocate"))):
     # CaseCreate carries a few computed/display-only fields (e.g. visited_today,
     # contacted_today) that are NOT real columns — filter to actual columns so
     # models.Case(**...) never raises "invalid keyword argument".
@@ -1299,7 +1299,7 @@ def update_case(case_id: int, body: schemas.CaseUpdate, db: Session = Depends(ge
 
 @router.post("/allocate")
 def allocate(body: schemas.AllocateRequest, db: Session = Depends(get_db),
-             admin: models.User = Depends(require_roles("admin"))):
+             admin: models.User = Depends(admin_or_perm("allocate"))):
     return run_allocation(db, only_unallocated=body.only_unallocated, bank=body.bank)
 
 

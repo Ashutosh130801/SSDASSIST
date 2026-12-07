@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..database import get_db
-from ..deps import require_roles
+from ..deps import require_roles, admin_or_perm
 
 router = APIRouter(prefix="/api/archive", tags=["archive"])
 
@@ -23,7 +23,7 @@ def _d(x) -> float:
 
 @router.get("/periods")
 def periods(db: Session = Depends(get_db),
-            admin: models.User = Depends(require_roles("admin"))):
+            admin: models.User = Depends(admin_or_perm("archive"))):
     """Every month that has cases, newest first, with open/closed counts."""
     today = date.today()
     rows = db.query(models.Case.period, models.Case.close_date).filter(
@@ -43,7 +43,7 @@ def periods(db: Session = Depends(get_db),
 def summary(period: str, product: str | None = None, bank: str | None = None,
             closing_type: str | None = None, cyc: int | None = None,
             db: Session = Depends(get_db),
-            admin: models.User = Depends(require_roles("admin"))):
+            admin: models.User = Depends(admin_or_perm("archive"))):
     """Full detail for one month: product-wise numbers, cycle breakdown, and per-staff
     performance. Optional filters narrow to a bank / product / closing type / cycle day."""
     today = date.today()
@@ -126,7 +126,7 @@ def summary(period: str, product: str | None = None, bank: str | None = None,
 
 @router.get("/cycle-report")
 def cycle_report(period: str, db: Session = Depends(get_db),
-                 admin: models.User = Depends(require_roles("admin"))):
+                 admin: models.User = Depends(admin_or_perm("archive"))):
     """Cycle-wise closing insight for a month: how many cases close on each cycle day,
     how much was recovered by then, and the split across closing types."""
     today = date.today()
@@ -312,7 +312,7 @@ def build_month_zip(db, period: str, fileobj, include_mis: bool = True) -> dict:
 
 @router.get("/export.zip")
 def export_month(period: str, include_mis: bool = True, db: Session = Depends(get_db),
-                 admin: models.User = Depends(require_roles("admin"))):
+                 admin: models.User = Depends(admin_or_perm("archive"))):
     """📦 Everything for one month in a single ZIP: summary, every portfolio, MIS pivots, calls,
     payments, visits and case history."""
     import re as _re
@@ -364,7 +364,7 @@ def _uname(u):
 
 
 @router.get("/search-options")
-def search_options(db: Session = Depends(get_db), admin: models.User = Depends(require_roles("admin"))):
+def search_options(db: Session = Depends(get_db), admin: models.User = Depends(admin_or_perm("archive"))):
     """Portfolios (bank · product) and portfolio locations present in ANY month — for the search filters."""
     rows = db.query(_C.bank, _C.product, _C.branch, _func.count(_C.id)).filter(_C.removed.isnot(True)) \
         .group_by(_C.bank, _C.product, _C.branch).all()
@@ -381,7 +381,7 @@ def search_options(db: Session = Depends(get_db), admin: models.User = Depends(r
 
 @router.get("/search")
 def search_cases(q: str, portfolio: str | None = None, branch: str | None = None, period: str | None = None,
-                 limit: int = 100, db: Session = Depends(get_db), admin: models.User = Depends(require_roles("admin"))):
+                 limit: int = 100, db: Session = Depends(get_db), admin: models.User = Depends(admin_or_perm("archive"))):
     """Find any case ever uploaded — every month, closed or open — by customer name, card no, account no,
     phone (any of them), loan / reference numbers, pincode, address, vehicle no, or any value in the
     uploaded file's extra columns. Optional: one or more portfolios (BANK|PRODUCT, comma-separated),
@@ -458,7 +458,7 @@ def _tl_user(db, c, caller, fos):
 
 
 @router.get("/case/{case_id}")
-def case_full(case_id: int, db: Session = Depends(get_db), admin: models.User = Depends(require_roles("admin"))):
+def case_full(case_id: int, db: Session = Depends(get_db), admin: models.User = Depends(admin_or_perm("archive"))):
     """Everything about one case (any month): all uploaded fields, amounts, status, the FOS / caller /
     team lead / joint FOS linked to it (name, ID, phone), and its call + visit history."""
     c = db.get(_C, case_id)

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..database import get_db
-from ..deps import require_roles
+from ..deps import require_roles, admin_or_perm
 from .. import audit
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
@@ -17,7 +17,7 @@ VALID_CLOSING = {"cyc", "month_end", "due_date"}
 
 @router.get("/custom")
 def list_custom(db: Session = Depends(get_db),
-                admin: models.User = Depends(require_roles("admin"))):
+                admin: models.User = Depends(admin_or_perm("catalog"))):
     """The admin-added banks/products (so they can be reviewed or removed)."""
     rows = db.query(models.CatalogProduct).filter(
         models.CatalogProduct.is_active.isnot(False)).order_by(
@@ -33,7 +33,7 @@ def list_custom(db: Session = Depends(get_db),
 
 @router.patch("/product/{cid}")
 def edit_product(cid: int, body: dict = Body(...), db: Session = Depends(get_db),
-                 admin: models.User = Depends(require_roles("admin"))):
+                 admin: models.User = Depends(admin_or_perm("catalog"))):
     """Edit a custom bank/product: name, segment and/or closing rule. With rename_cases=true the
     existing cases under the old bank/product are renamed too, so they stay in the same portfolio."""
     row = db.query(models.CatalogProduct).filter(models.CatalogProduct.id == cid).first()
@@ -79,7 +79,7 @@ def edit_product(cid: int, body: dict = Body(...), db: Session = Depends(get_db)
 
 @router.post("/product")
 def add_product(body: dict = Body(...), db: Session = Depends(get_db),
-                admin: models.User = Depends(require_roles("admin"))):
+                admin: models.User = Depends(admin_or_perm("catalog"))):
     """Add a bank and/or product. `bank` is required; `product` optional (blank = just
     register the bank). `closing_type` (cyc / month_end / due_date) sets how the product's
     cases close — defaults to month_end when a product is given."""
@@ -119,7 +119,7 @@ def add_product(body: dict = Body(...), db: Session = Depends(get_db),
 
 @router.delete("/product/{cid}")
 def remove_product(cid: int, db: Session = Depends(get_db),
-                   admin: models.User = Depends(require_roles("admin"))):
+                   admin: models.User = Depends(admin_or_perm("catalog"))):
     """Remove a custom bank/product (built-in ones can't be removed here)."""
     row = db.query(models.CatalogProduct).filter(models.CatalogProduct.id == cid).first()
     if not row:

@@ -117,6 +117,21 @@ def allowed_views(user: "models.User") -> list[str]:
     return views
 
 
+def admin_or_perm(perm: str, *also_roles: str):
+    """Admin, anyone in `also_roles`, or a user an admin granted the extra permission `perm`
+    (see app/perms.py). Same super-role pass-through as require_roles."""
+    from .perms import has_perm
+
+    def checker(user: models.User = Depends(get_current_user)) -> models.User:
+        if user.role in ("techsupport",) + READONLY_ROLES:
+            return user
+        if user.role == "admin" or user.role in also_roles or has_perm(user, perm):
+            return user
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="You don't have permission for this. Ask an admin to grant it.")
+    return checker
+
+
 def require_roles(*roles: str):
     def checker(user: models.User = Depends(get_current_user)) -> models.User:
         # 'techsupport' is a hidden diagnostic super-role — it may open every screen/endpoint so

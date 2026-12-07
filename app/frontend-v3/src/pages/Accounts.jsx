@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { api, download } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
+import { hasPerm } from '../lib/perms.js';
 import { inr, inrShort, num, cx, fmtDate, fmtTime } from '../lib/format.js';
 import { Card, Kpi, Pill, StatusPill, Empty, Skeleton, useLoad, useToast } from '../components/ui.jsx';
 import { ModuleHead, Chips, MultiSelect, Modal, Field, SearchBox, useLive, useClassicUI } from '../modules/kit.jsx';
@@ -159,8 +160,9 @@ export default function Accounts() {
           {isHO && <button className="btn sm" onClick={() => ui.modal('UploadsModal', {}).then(reloadAll)}><Undo2 />Undo upload</button>}
           {canTools && <button className="btn sm" onClick={() => ui.tools(['CorrectColumnsButton', 'BackfillAddressButton', 'RelinkAllocationButton'], 'Data corrections').then(reloadAll)}><Wrench />Corrections</button>}
         </div>
-        {isAdmin && <div className="row wrap" style={{ gap: 8 }}>
+        {(isAdmin || hasPerm(user, 'allocate') || hasPerm(user, 'reset_cases')) && <div className="row wrap" style={{ gap: 8 }}>
           <span className="chips-l">Admin</span>
+          {(isAdmin || hasPerm(user, 'allocate')) && <>
           <button className="btn sm" disabled={busy} onClick={allocate}><Zap />Auto-allocate</button>
           <button className="btn sm" disabled={busy} onClick={geocode}><MapPin />Geocode</button>
           <button className="btn sm" disabled={!cases || !cases.length} onClick={() => ui.modal('CampaignModal', { cases: cases || [] })}><Megaphone />Campaign</button>
@@ -168,7 +170,8 @@ export default function Accounts() {
             toast('Preparing the Excel of these cases — large lists can take a minute…');
             try { await download('/api/import/export?' + listQ, 'Accounts_' + ([bank, product].filter(Boolean).join('_') || (mb || 'all')) + '.xlsx'); }
             catch (e) { toast(e.message || 'Export failed', 'err'); } }}><Download />Export Excel</button>
-          <button className="btn sm ghost danger" disabled={busy} onClick={() => { setResetTxt(''); setResetOpen(true); }}><Trash2 />Reset all</button>
+          </>}
+          {(isAdmin || hasPerm(user, 'reset_cases')) && <button className="btn sm ghost danger" disabled={busy} onClick={() => { setResetTxt(''); setResetOpen(true); }}><Trash2 />Reset all</button>}
         </div>}
       </div>
 

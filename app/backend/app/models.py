@@ -92,6 +92,8 @@ class User(Base):
     # A head-office user additionally titled "Head Office Manager" (admin-only). Same access as
     # head office; only the label differs and they have no attendance login-window restriction.
     ho_manager = Column(Boolean, default=False)
+    # Extra admin tasks granted to this (non-admin) user by an admin — see app/perms.py. JSON list of keys.
+    extra_perms = Column(JSON, nullable=True)
     # E-ID / profile lifecycle: staff may edit their own profile ONCE after first login.
     profile_completed = Column(Boolean, default=False)   # they finished their one-time edit
     must_change_password = Column(Boolean, default=False)

@@ -49,14 +49,16 @@ def _locked():
 
 def _staff(user: models.User = Depends(get_current_user)) -> models.User:
     _locked()
-    if user.role not in ("admin", "hr") or not user.is_active:
+    from ..perms import has_perm
+    if (user.role not in ("admin", "hr") and not has_perm(user, "payroll")) or not user.is_active:
         raise HTTPException(403, "Payroll is for Admin and HR.")
     return user
 
 
 def _admin(user: models.User = Depends(get_current_user)) -> models.User:
     _locked()
-    if user.role != "admin" or not user.is_active:
+    from ..perms import has_perm
+    if not has_perm(user, "payroll") or not user.is_active:
         raise HTTPException(403, "Only Admin can do this.")
     return user
 

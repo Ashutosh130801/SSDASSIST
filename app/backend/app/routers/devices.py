@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas
 from ..database import get_db
-from ..deps import require_roles
+from ..deps import require_roles, admin_or_perm
 
 router = APIRouter(prefix="/api/devices", tags=["devices"])
 
@@ -53,7 +53,7 @@ def _get_device(db: Session, actor: models.User, dev_id: int) -> models.Device:
 
 @router.get("", response_model=list[schemas.DeviceOut])
 def list_devices(pending: bool | None = None, db: Session = Depends(get_db),
-                 actor: models.User = Depends(require_roles("admin", "manager"))):
+                 actor: models.User = Depends(admin_or_perm("devices", "manager"))):
     q = (db.query(models.Device, models.User.name, models.User.branch, models.User.role, models.User.emp_code)
          .join(models.User, models.User.id == models.Device.user_id))
     if actor.role == "manager":
@@ -80,7 +80,7 @@ def list_devices(pending: bool | None = None, db: Session = Depends(get_db),
 
 @router.post("/{dev_id}/approve")
 def approve_device(dev_id: int, db: Session = Depends(get_db),
-                   actor: models.User = Depends(require_roles("admin", "manager"))):
+                   actor: models.User = Depends(admin_or_perm("devices", "manager"))):
     dev = _get_device(db, actor, dev_id)
     owner = db.query(models.User).filter(models.User.id == dev.user_id).first()
     if owner and owner.role == "it_support_view" and actor.role not in ("admin", "techsupport"):
@@ -97,7 +97,7 @@ def approve_device(dev_id: int, db: Session = Depends(get_db),
 
 @router.post("/{dev_id}/revoke")
 def revoke_device(dev_id: int, db: Session = Depends(get_db),
-                  actor: models.User = Depends(require_roles("admin", "manager"))):
+                  actor: models.User = Depends(admin_or_perm("devices", "manager"))):
     dev = _get_device(db, actor, dev_id)
     dev.approved = False
     db.commit()
@@ -106,7 +106,7 @@ def revoke_device(dev_id: int, db: Session = Depends(get_db),
 
 @router.delete("/{dev_id}")
 def delete_device(dev_id: int, db: Session = Depends(get_db),
-                  actor: models.User = Depends(require_roles("admin", "manager"))):
+                  actor: models.User = Depends(admin_or_perm("devices", "manager"))):
     dev = _get_device(db, actor, dev_id)
     db.delete(dev)
     db.commit()

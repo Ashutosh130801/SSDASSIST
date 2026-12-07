@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..database import get_db
 from ..security import hash_password
-from ..deps import get_current_user, require_roles
+from ..deps import get_current_user, require_roles, admin_or_perm
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -70,6 +70,15 @@ def list_users(role: str | None = None, db: Session = Depends(get_db),
     return rows
 
 
+def _guard_granted(actor: models.User, body_role: str | None, target: models.User | None = None):
+    """A non-admin with the 'Manage users' permission may manage every login EXCEPT admin /
+    tech-support accounts, and can never create or promote anyone to those roles."""
+    if actor.role == "admin" or actor.role in ("manager", "teamlead"):
+        return
+    if body_role in ("admin", "techsupport") or (target is not None and target.role in ("admin", "techsupport")):
+        raise HTTPException(status_code=403, detail="Only an admin can create or change admin accounts")
+
+
 def _guard_manager(actor: models.User, body_role: str | None, body_branch: str | None):
     """Managers may manage staff — including fellow branch managers — inside their own
     branch, but never admins. Team leads may only manage FOS/callers on their own team."""
@@ -85,9 +94,10 @@ def _guard_manager(actor: models.User, body_role: str | None, body_branch: str |
 
 @router.post("", response_model=schemas.UserOut)
 def create_user(body: schemas.UserCreate, db: Session = Depends(get_db),
-                actor: models.User = Depends(require_roles("admin", "manager", "teamlead"))):
+                actor: models.User = Depends(admin_or_perm("users", "manager", "teamlead"))):
     if db.query(models.User).filter(models.User.email == body.email.lower()).first():
         raise HTTPException(status_code=400, detail="Email already registered")
+    _guard_granted(actor, body.role)
     _guard_manager(actor, body.role, body.branch)
     if actor.role == "teamlead":
         branch = actor.branch
@@ -115,7 +125,7 @@ def create_user(body: schemas.UserCreate, db: Session = Depends(get_db),
 
 @router.patch("/{user_id}", response_model=schemas.UserOut)
 def update_user(user_id: int, body: schemas.UserUpdate, db: Session = Depends(get_db),
-                actor: models.User = Depends(require_roles("admin", "manager", "teamlead"))):
+                actor: models.User = Depends(admin_or_perm("users", "manager", "teamlead"))):
     u = db.query(models.User).filter(models.User.id == user_id).first()
     if not u:
         raise HTTPException(status_code=404, detail="User not found")
@@ -123,6 +133,7 @@ def update_user(user_id: int, body: schemas.UserUpdate, db: Session = Depends(ge
         raise HTTPException(status_code=403, detail="Not in your branch")
     if actor.role == "teamlead" and u.team_lead_id != actor.id:
         raise HTTPException(status_code=403, detail="Not one of your team members")
+    _guard_granted(actor, body.role, u)
     _guard_manager(actor, body.role, body.branch)
     data = body.model_dump(exclude_unset=True)
     if data.get("password"):
@@ -145,7 +156,7 @@ def update_user(user_id: int, body: schemas.UserUpdate, db: Session = Depends(ge
 
 @router.delete("/{user_id}")
 def deactivate_user(user_id: int, db: Session = Depends(get_db),
-                    actor: models.User = Depends(require_roles("admin", "manager", "teamlead"))):
+                    actor: models.User = Depends(admin_or_perm("users", "manager", "teamlead"))):
     u = db.query(models.User).filter(models.User.id == user_id).first()
     if not u:
         raise HTTPException(status_code=404, detail="User not found")
@@ -153,6 +164,7 @@ def deactivate_user(user_id: int, db: Session = Depends(get_db),
         raise HTTPException(status_code=403, detail="Not allowed")
     if actor.role == "teamlead" and u.team_lead_id != actor.id:
         raise HTTPException(status_code=403, detail="Not one of your team members")
+    _guard_granted(actor, None, u)
     u.is_active = False
     db.commit()
     return {"ok": True}

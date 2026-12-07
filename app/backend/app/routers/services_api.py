@@ -14,7 +14,8 @@ router = APIRouter(prefix="/api/services", tags=["services"])
 def list_services(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     """Every user gets the on/off map (menus hide what's off). Admin also gets settings + schemas."""
     state = svc.load(db, fresh=True)
-    admin = user.role == "admin"
+    from ..perms import has_perm
+    admin = has_perm(user, "services")
     out = []
     for s in svc.SERVICES:
         row = {"key": s["key"], "name": s["name"], "group": s["group"], "icon": s.get("icon"), "desc": s["desc"],
@@ -32,8 +33,9 @@ def list_services(db: Session = Depends(get_db), user: models.User = Depends(get
 @router.put("/{key}")
 def update_service(key: str, body: dict = Body(...), db: Session = Depends(get_db),
                    user: models.User = Depends(get_current_user)):
-    if user.role != "admin":
-        raise HTTPException(403, "Only Admin can change services.")
+    from ..perms import has_perm
+    if not has_perm(user, "services"):
+        raise HTTPException(403, "Only Admin (or someone an admin granted 'Services') can change services.")
     s = svc.BY_KEY.get(key)
     if not s:
         raise HTTPException(404, "Unknown service")

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from .. import models, schemas
 from ..config import get_settings
 from ..database import get_db
-from ..deps import get_current_user, require_roles
+from ..deps import get_current_user, require_roles, admin_or_perm
 from ..security import hash_password
 from .. import audit
 
@@ -189,7 +189,7 @@ def branch_associates(branch: str, db: Session = Depends(get_db),
 
 @router.post("/branches")
 def create_branch(body: dict = Body(...), db: Session = Depends(get_db),
-                  admin: models.User = Depends(require_roles("admin"))):
+                  admin: models.User = Depends(admin_or_perm("branches"))):
     """Create a branch by assigning its manager (with full details)."""
     from .. import branch_norm
     name = branch_norm.canonical(db, (body.get("branch") or "").strip()) or ""
@@ -216,7 +216,7 @@ def create_branch(body: dict = Body(...), db: Session = Depends(get_db),
 
 @router.patch("/branches/{name}")
 def edit_branch(name: str, body: dict = Body(...), db: Session = Depends(get_db),
-                admin: models.User = Depends(require_roles("admin"))):
+                admin: models.User = Depends(admin_or_perm("branches"))):
     """Rename a branch (cascades to its staff and cases) and/or (re)assign its manager."""
     from .. import branch_norm
     new = branch_norm.canonical(db, (body.get("new_name") or "").strip()) or ""
@@ -236,7 +236,7 @@ def edit_branch(name: str, body: dict = Body(...), db: Session = Depends(get_db)
 
 @router.delete("/branches/{name}")
 def delete_branch(name: str, reassign: str | None = None, db: Session = Depends(get_db),
-                  admin: models.User = Depends(require_roles("admin"))):
+                  admin: models.User = Depends(admin_or_perm("branches"))):
     """Delete a branch. Its staff and cases are moved to `reassign` (another branch) or
     left unassigned. Staff accounts are NOT deleted — use the staff Remove action for that."""
     from .. import branch_norm

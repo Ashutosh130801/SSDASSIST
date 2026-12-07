@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { api, download } from '../lib/api.js';
 import { useAuth } from '../lib/auth.jsx';
+import { hasPerm } from '../lib/perms.js';
 import { inr, inrShort, num, roleName, cx } from '../lib/format.js';
 import { Card, Kpi, Pill, Empty, Skeleton, useLoad, useToast } from '../components/ui.jsx';
 import Dashboard from '../pages/Dashboard.jsx';
@@ -200,7 +201,7 @@ export default function Team() {
       <div className="card toolbar-card rise"><div className="row wrap" style={{ gap: 10 }}>
         <SearchBox value={q} onChange={setQ} placeholder="Search employees…" width={260} />
         <div className="grow" />
-        {isAdmin && openBranch !== 'Unassigned' && <><button className="btn sm" onClick={rename}><Pencil />Rename</button><button className="btn sm ghost danger" onClick={del}><Trash2 />Delete branch</button></>}
+        {(isAdmin || hasPerm(user, 'branches')) && openBranch !== 'Unassigned' && <><button className="btn sm" onClick={rename}><Pencil />Rename</button><button className="btn sm ghost danger" onClick={del}><Trash2 />Delete branch</button></>}
       </div></div>
 
       {showChart && <div className="embed-dash rise" style={{ marginBottom: 16 }}><Dashboard branch={openBranch} embedded /></div>}

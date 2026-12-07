@@ -5,6 +5,7 @@ import {
   Search, Sun, Moon, PanelLeftClose, PanelLeftOpen, Bell, LogOut, Repeat, Menu as MenuIcon, ChevronRight, Command, Sparkles, Monitor, Layers3, Box, Palette, Printer, Download, Apple, MonitorDown, Compass, Check, Circle, Settings2, Puzzle, LayoutTemplate, Siren,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
+import { hasPerm } from '../lib/perms.js';
 import { useClassic } from '../lib/classic.jsx';
 import { ICONS, LABELS, routeFor, nativeFor, topExtras, titleOf } from '../lib/nav.js';
 import { PALETTES } from '../lib/palettes.js';
@@ -88,7 +89,7 @@ export default function Shell({ edition, mode, onMode, palette, onPalette, secti
             })}
             {user && user.role === 'fos' && classic.api && <button className="icon-btn" title="Print my beat-sheet (liner)" onClick={() => classic.api.printLiner()}><Printer /></button>}
             <button className={cx('icon-btn', currentId === 'addons' && 'on')} title="Add-ons — extra modules" onClick={() => go('addons')}><Puzzle /></button>
-            {user && user.role === 'admin' && <button className={cx('icon-btn', currentId === 'services' && 'on')} title="Services — turn features on/off and set them up" onClick={() => go('services')}><Settings2 /></button>}
+            {hasPerm(user, 'services') && <button className={cx('icon-btn', currentId === 'services' && 'on')} title="Services — turn features on/off and set them up" onClick={() => go('services')}><Settings2 /></button>}
           </div>
           <span className="top-sep" />
           <UiSwitch />

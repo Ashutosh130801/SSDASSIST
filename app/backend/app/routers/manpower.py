@@ -14,9 +14,10 @@ from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadF
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from ..perms import has_perm
 from .. import models, audit
 from ..database import get_db
-from ..deps import get_current_user, require_roles
+from ..deps import get_current_user, require_roles, admin_or_perm
 from ..storage import save_photo, resolve as resolve_photo, read_bytes
 
 router = APIRouter(prefix="/api/manpower", tags=["manpower"])
@@ -398,12 +399,12 @@ def company_signature(db: Session = Depends(get_db),
                       user: models.User = Depends(require_roles(*HR_ROLES))):
     """The Managing Partner signature on file (for preview + to show its status)."""
     sig = _get_setting(db, _PARTNER_SIG_KEY)
-    return {"has_signature": bool(sig), "signature_uri": sig, "can_edit": user.role == "admin"}
+    return {"has_signature": bool(sig), "signature_uri": sig, "can_edit": has_perm(user, "signature")}
 
 
 @router.delete("/company-signature")
 def clear_company_signature(db: Session = Depends(get_db),
-                            user: models.User = Depends(require_roles("admin"))):
+                            user: models.User = Depends(admin_or_perm("signature"))):
     _set_setting(db, _PARTNER_SIG_KEY, "")
     audit.record(db, user, "settings_update", None, entity_type="settings",
                  detail="Removed Managing Partner signature")

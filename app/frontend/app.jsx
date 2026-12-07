@@ -2482,14 +2482,14 @@ function CasesView({ user }) {
         <button className="btn" title="Every case of the selected month across ALL banks / products, full details, in one Excel"
           onClick={async () => { const m = monthB || 'current'; toast('Preparing the month Excel — large months can take a minute…');
             try { await download('/api/cases/month-export?month_bucket=' + m, 'All_cases_' + m + '.xlsx'); } catch (e) { toast(e.message || 'Download failed', 'err'); } }}>⬇ Month Excel (all portfolios)</button>
-        {isAdmin && <>
+        {(isAdmin || hasPerm(user, 'allocate')) && <>
           <button className="btn" onClick={allocate} disabled={busy}>⚡ Auto-allocate</button>
           <button className="btn" onClick={geocode} disabled={busy} title="Fill map coordinates from addresses">📍 Geocode</button>
           <button className="btn" onClick={() => setCampaign(true)} disabled={!cases || !cases.length}>💬 Campaign</button>
           <button className="btn gold" onClick={exportXlsx} title="Excel of the cases in the list below — same month, portfolio and filters">⬇ Export Excel</button>
-          <button className="btn" style={{ borderColor: 'var(--bad)', color: 'var(--bad)' }} onClick={() => { setResetTxt(''); setResetOpen(true); }} disabled={busy}
-            title="Delete all cases so you can upload a fresh loading file">🗑 Reset all</button>
         </>}
+        {(isAdmin || hasPerm(user, 'reset_cases')) && <button className="btn" style={{ borderColor: 'var(--bad)', color: 'var(--bad)' }} onClick={() => { setResetTxt(''); setResetOpen(true); }} disabled={busy}
+            title="Delete all cases so you can upload a fresh loading file">🗑 Reset all</button>}
       </div>
 
       {mode === 'removed' ? (
@@ -3939,8 +3939,8 @@ function StaffView({ config, user }) {
         {searchBox}
         <button className="btn" onClick={() => setShowChart(v => !v)}>📊 {showChart ? 'Hide analytics' : 'Analytics'}</button>
         <button className="btn" onClick={() => setShowReport(true)}>📅 Attendance</button>
-        {isAdmin && branchName !== 'Unassigned' && <button className="btn" onClick={renameBranch} title="Rename this branch">✏ Rename</button>}
-        {isAdmin && branchName !== 'Unassigned' && <button className="btn" onClick={deleteBranch} title="Delete this branch">🗑 Delete</button>}
+        {(isAdmin || hasPerm(user, 'branches')) && branchName !== 'Unassigned' && <button className="btn" onClick={renameBranch} title="Rename this branch">✏ Rename</button>}
+        {(isAdmin || hasPerm(user, 'branches')) && branchName !== 'Unassigned' && <button className="btn" onClick={deleteBranch} title="Delete this branch">🗑 Delete</button>}
         {canTransfer && <button className="btn" onClick={() => setTransferOpen(true)} title="Move all of a staff member's cases to another">🔁 Transfer cases</button>}
         <button className="btn gold" onClick={() => { setEditing(null); setPresetBranch(branchName); setModal(true); }}>+ Add staff</button></div>
 
@@ -5831,7 +5831,7 @@ function ServicesView({ user }) {
   const [list, setList] = useState(null); const [open, setOpen] = useState(null); const [q, setQ] = useState('');
   const load = () => loadServices(true).then(setList);
   useEffect(() => { load(); }, []);
-  if (user.role !== 'admin') return <div className="glass card" style={{ padding: 20 }}>Only Admin can manage services.</div>;
+  if (user.role !== 'admin' && !hasPerm(user, 'services')) return <div className="glass card" style={{ padding: 20 }}>Only Admin can manage services.</div>;
   const save = async (key, body) => {
     try { await api('/api/services/' + key, { method: 'PUT', body }); toast('Saved'); await load(); try { window.dispatchEvent(new CustomEvent('riq-services-changed')); } catch (e) {} return true; }
     catch (e) { alert(e.message); return false; }
@@ -10654,7 +10654,7 @@ function PayrollSection({ user }) {
   return SALARY_LOCKED ? <SalaryLocked /> : <PayrollMain user={user} />;
 }
 function PayrollMain({ user }) {
-  const isAdmin = user.role === 'admin';
+  const isAdmin = user.role === 'admin' || hasPerm(user, 'payroll');
   const [tab, setTab] = useState('runs');
   const [cfg, setCfg] = useState(null);
   const loadCfg = () => api('/api/payroll/config').then(setCfg).catch(e => toast(e.message, 'err'));
@@ -10715,7 +10715,7 @@ function PayRuns({ user, cfg }) {
 }
 
 function PayRunDetail({ id, user, cfg, onBack }) {
-  const isAdmin = user.role === 'admin';
+  const isAdmin = user.role === 'admin' || hasPerm(user, 'payroll');
   const [r, setR] = useState(null);
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all');
@@ -11329,7 +11329,7 @@ function PayFnf({ user }) {
 }
 
 function FnfEditor({ user, f, onClose, onSaved }) {
-  const isAdmin = user.role === 'admin';
+  const isAdmin = user.role === 'admin' || hasPerm(user, 'payroll');
   const [emps, setEmps] = useState([]);
   const [p, setP] = useState({ user_id: f ? f.user_id : '', last_working_day: f ? f.last_working_day : new Date().toISOString().slice(0, 10), reason: f ? f.reason : 'resigned',
     notice_served_days: '', notice_pay_days: '', waive_notice: false, encash_days: '' });
@@ -14305,10 +14305,83 @@ function AddonOpenApi() {
   </div>;
 }
 
+/* 🔑 Extra permissions — an Admin can hand individual admin tasks to specific HO / manager /
+   back-office / HR users. The server enforces every one of them; this only shows the screens. */
+function hasPerm(user, key) {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  return Array.isArray(user.extra_perms) && user.extra_perms.includes(key);
+}
+const PERM_NAV = { archive: ['archive', '🗄️', 'Monthly Archive'], devices: ['devices', '📱', 'Devices'], payroll: ['payroll', '💰', 'Salary & Payslips'] };
+function withPermNav(user, base) {
+  let nav = [...base];
+  if (user && user.role === 'admin') {
+    if (!nav.some(n => n[0] === 'perms')) { const i = nav.findIndex(n => n[0] === 'security'); const e = ['perms', '🔑', 'Permissions']; i >= 0 ? nav.splice(i, 0, e) : nav.push(e); }
+    return nav;
+  }
+  const extra = Object.keys(PERM_NAV).filter(k => hasPerm(user, k) && !nav.some(n => n[0] === PERM_NAV[k][0])).map(k => PERM_NAV[k]);
+  if (extra.length) { const i = nav.findIndex(n => n[0] === 'security' || n[0] === 'payslips' || n[0] === 'help'); i >= 0 ? nav.splice(i, 0, ...extra) : nav.push(...extra); }
+  return nav;
+}
+
+function PermissionsView({ user }) {
+  const [d, setD] = useState(null); const [err, setErr] = useState('');
+  const [draft, setDraft] = useState({}); const [saving, setSaving] = useState(null);
+  const [q, setQ] = useState(''); const [roleF, setRoleF] = useState(''); const [onlyGranted, setOnlyGranted] = useState(false);
+  const load = () => api('/api/perms').then(x => { setD(x); setDraft({}); setErr(''); }).catch(e => setErr(e.message));
+  useEffect(() => { load(); }, []);
+  if (user.role !== 'admin') return <div className="glass card" style={{ padding: 20 }}>Only Admin can grant permissions.</div>;
+  if (err) return <div className="glass card" style={{ padding: 20, color: 'var(--bad)' }}>{err}</div>;
+  if (!d) return <Loader />;
+  const cur = u => draft[u.id] || u.perms;
+  const toggle = (u, k) => { const p = cur(u); setDraft({ ...draft, [u.id]: p.includes(k) ? p.filter(x => x !== k) : [...p, k] }); };
+  const dirty = u => draft[u.id] && (draft[u.id].slice().sort().join() !== u.perms.slice().sort().join());
+  const save = async (u) => {
+    const p = cur(u);
+    if (p.includes('reset_cases') && !u.perms.includes('reset_cases') && !window.confirm(`Allow ${u.name} to DELETE ALL CASES with "Reset all"? This is irreversible.`)) return;
+    setSaving(u.id);
+    try { await api('/api/perms/user/' + u.id, { method: 'PUT', body: { perms: p } }); toast('Saved permissions for ' + u.name); await load(); }
+    catch (e) { toast(e.message, 'err'); } finally { setSaving(null); }
+  };
+  const ROLE_LBL = { headoffice: 'Head Office', manager: 'Manager', backend: 'Back-office', hr: 'HR' };
+  const rows = d.users.filter(u => (!roleF || u.role === roleF) && (!onlyGranted || u.perms.length)
+    && (!q || (u.name + ' ' + (u.emp_code || '') + ' ' + (u.branch || '')).toLowerCase().includes(q.toLowerCase())));
+  const anyDirty = d.users.some(dirty);
+  return <div>
+    <div className="section-h"><h2 style={{ margin: 0 }}>🔑 Permissions</h2></div>
+    <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>Give a specific person one or more admin tasks without making them Admin. Only you (Admin) can change this; every change is written to the Audit Log and the person is notified. Admin accounts can never be edited by someone with “Manage users”.</p>
+    <div className="glass card" style={{ padding: 12, marginBottom: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(250px,1fr))', gap: 8 }}>
+      {d.perms.map(p => <div key={p.key} style={{ fontSize: 12.5 }}><b style={{ color: p.danger ? 'var(--bad)' : 'inherit' }}>{p.label}</b><div className="muted">{p.desc}</div></div>)}
+    </div>
+    <div className="toolbar" style={{ gap: 8, flexWrap: 'wrap' }}>
+      <input className="input" placeholder="Search name / ID / branch" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 240 }} />
+      <select className="input" value={roleF} onChange={e => setRoleF(e.target.value)} style={{ maxWidth: 170 }}>
+        <option value="">All roles</option>{d.roles.map(r => <option key={r} value={r}>{ROLE_LBL[r] || r}</option>)}</select>
+      <label style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={onlyGranted} onChange={e => setOnlyGranted(e.target.checked)} /> Only people with permissions</label>
+      <div style={{ flex: 1 }} />
+      {anyDirty && <span className="badge" style={{ background: 'rgba(245,158,11,.15)', color: '#b45309' }}>Unsaved changes</span>}
+    </div>
+    <div className="glass card" style={{ padding: 0, overflow: 'auto' }}>
+      <table className="table" style={{ minWidth: 900 }}>
+        <thead><tr><th style={{ position: 'sticky', left: 0, background: 'var(--card, #fff)', zIndex: 1 }}>Person</th>
+          {d.perms.map(p => <th key={p.key} title={p.desc} style={{ fontSize: 11.5, textAlign: 'center', whiteSpace: 'normal', minWidth: 78, color: p.danger ? 'var(--bad)' : undefined }}>{p.label}</th>)}
+          <th></th></tr></thead>
+        <tbody>{rows.map(u => { const p = cur(u); return <tr key={u.id} style={{ opacity: u.active ? 1 : .55 }}>
+          <td style={{ position: 'sticky', left: 0, background: 'var(--card, #fff)' }}><b>{u.name}</b><div className="muted" style={{ fontSize: 11.5 }}>{ROLE_LBL[u.role] || u.role}{u.ho_manager ? ' · HO Manager' : ''}{u.emp_code ? ' · ' + u.emp_code : ''}{u.branch ? ' · ' + u.branch : ''}{u.active ? '' : ' · inactive'}</div></td>
+          {d.perms.map(k => <td key={k.key} style={{ textAlign: 'center' }}><input type="checkbox" checked={p.includes(k.key)} onChange={() => toggle(u, k.key)} style={{ width: 18, height: 18, accentColor: k.danger ? '#dc2626' : '#2563eb' }} /></td>)}
+          <td style={{ whiteSpace: 'nowrap' }}>{dirty(u) ? <><button className="btn gold sm" disabled={saving === u.id} onClick={() => save(u)}>{saving === u.id ? 'Saving…' : 'Save'}</button>{' '}
+            <button className="btn ghost sm" onClick={() => { const x = { ...draft }; delete x[u.id]; setDraft(x); }}>Undo</button></>
+            : (u.perms.length ? <button className="btn ghost sm" title="Remove every extra permission" onClick={() => window.confirm('Remove all permissions from ' + u.name + '?') && api('/api/perms/user/' + u.id, { method: 'PUT', body: { perms: [] } }).then(() => { toast('Removed'); load(); }).catch(e => toast(e.message, 'err'))}>Clear</button> : null)}</td>
+        </tr>; })}
+          {!rows.length && <tr><td colSpan={d.perms.length + 2} className="muted" style={{ padding: 16 }}>No matching people.</td></tr>}</tbody>
+      </table></div>
+  </div>;
+}
+
 function Shell({ user, config, onLogout, installEvt, onInstall, canSwitchView, onSwitchView }) {
   // Expose the viewer's role so shared perf components can hide peer comparisons from front-line staff.
   try { window.__ssdRole = user.role; } catch (e) {}
-  const baseNav = NAV[user.role] || NAV.telecaller;
+  const baseNav = withPermNav(user, NAV[user.role] || NAV.telecaller);
   // ⚙️ Services: sections the Admin turned off disappear from everyone's menu.
   const [svcList, setSvcList] = useState(null);
   useEffect(() => { const f = () => loadServices(true).then(setSvcList); f();
@@ -14403,6 +14476,7 @@ function Shell({ user, config, onLogout, installEvt, onInstall, canSwitchView, o
       case 'payroll': return <PayrollSection user={user} />;
       case 'payslips': return <MyPayslips />;
       case 'tlalerts': return <TLAlertsView user={user} />;
+      case 'perms': return <PermissionsView user={user} />;
       case 'attendance': return <AttendanceView user={user} />;
       case 'todo': return <TodoView user={user} />;
       case 'rtsb': return <RTSBView user={user} />;
@@ -14454,7 +14528,7 @@ function Shell({ user, config, onLogout, installEvt, onInstall, canSwitchView, o
             <div style={{ display: 'flex', gap: 4 }}>
               <button className="btn ghost sm" data-top="addons" title="Add-ons — extra modules" onClick={() => setView('addons')}
                 style={{ fontSize: 11.5, padding: '2px 8px', background: view === 'addons' ? 'rgba(37,99,235,.12)' : 'transparent' }}>🧩 Add-ons</button>
-              {user.role === 'admin' && <button className="btn ghost sm" data-top="services" title="Services — turn features on/off and set them up" onClick={() => setView('services')}
+              {(user.role === 'admin' || hasPerm(user, 'services')) && <button className="btn ghost sm" data-top="services" title="Services — turn features on/off and set them up" onClick={() => setView('services')}
                 style={{ fontSize: 11.5, padding: '2px 8px', background: view === 'services' ? 'rgba(37,99,235,.12)' : 'transparent' }}>⚙️ Services</button>}
             </div></div>
         </div>
