@@ -8718,6 +8718,7 @@ function FeedbackView({ user }) {
   const [err, setErr] = useState('');
   const [filters, setFilters] = useState({});
   const [search, setSearch] = useState('');           // global search across every column
+  const [codeF, setCodeF] = useState({ dispo_code: '', fe_code: '', tc_code: '' });   // disposition-code dropdown filters
   const [picked, setPicked] = useState({});           // selected row ids
   const [colMenu, setColMenu] = useState(false);
   const [dlCols, setDlCols] = useState(null);          // set of column keys to include in download
@@ -8755,8 +8756,13 @@ function FeedbackView({ user }) {
     const vals = [r.customer, r.phone, ...cols.map(c => r[c.key])];
     return vals.some(v => v != null && String(v).toLowerCase().includes(gq)) ||
       (gdigits && vals.some(v => v != null && String(v).replace(/\D/g, '').includes(gdigits))); };
-  const shown = rows.filter(r => matchSearch(r) &&
+  const codeOk = (r) => Object.entries(codeF).every(([k, v]) => !v || (v === '(blank)' ? !String(r[k] || '').trim() : String(r[k] || '').trim().toLowerCase() === v.toLowerCase()));
+  const shown = rows.filter(r => matchSearch(r) && codeOk(r) &&
     Object.keys(filters).every(k => { const f = (filters[k] || '').toLowerCase(); return !f || String(r[k] == null ? '' : r[k]).toLowerCase().includes(f); }));
+  // options with counts for each code filter, from rows matching the OTHER code filters
+  const codeOpts = (key) => { const m = {}; rows.filter(r => Object.entries(codeF).every(([k, v]) => k === key || !v || (v === '(blank)' ? !String(r[k] || '').trim() : String(r[k] || '').trim().toLowerCase() === v.toLowerCase())))
+    .forEach(r => { const v = String(r[key] || '').trim() || '(blank)'; m[v] = (m[v] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+  const codeLabel = (key, dflt) => { const c = cols.find(x => x.key === key); return c ? c.label : dflt; };
   const allPicked = shown.length > 0 && shown.every(r => picked[r.id]);
   const toggleAll = () => { if (allPicked) setPicked({}); else { const m = {}; shown.forEach(r => m[r.id] = true); setPicked(m); } };
   const pickedIds = Object.keys(picked).filter(id => picked[id]);
@@ -8766,6 +8772,7 @@ function FeedbackView({ user }) {
     const keys = cols.filter(c => dlCols.has(c.key)).map(c => c.key).join(',');
     let url = '/api/feedback/download?' + qbase() + '&columns=' + encodeURIComponent(keys);
     if (pickedIds.length) url += '&ids=' + pickedIds.join(',');
+    Object.entries(codeF).forEach(([k, v]) => { if (v) url += '&' + k + '=' + encodeURIComponent(v); });
     download(url, `feedback_${sel.bank}_${sel.product}_${day}.xlsx`);
   };
 
@@ -8796,6 +8803,13 @@ function FeedbackView({ user }) {
           {prods.map((p, i) => <option key={i} value={p.bank + '||' + p.product}>{p.bank} · {p.product}</option>)}
         </select>
         <input type="date" className="input" style={{ maxWidth: 170 }} value={day} onChange={e => setDay(e.target.value)} />
+        {[['dispo_code', 'Dispo code'], ['fe_code', 'FE (FOS) code'], ['tc_code', 'TC code']].map(([k, dl]) =>
+          <select key={k} className="input" style={{ maxWidth: 210, fontWeight: codeF[k] ? 700 : 400 }} value={codeF[k]} title={'Filter by ' + codeLabel(k, dl)}
+            onChange={e => setCodeF(f => ({ ...f, [k]: e.target.value }))}>
+            <option value="">{'All ' + codeLabel(k, dl)}</option>
+            {codeOpts(k).map(([v, n]) => <option key={v} value={v}>{v} ({n})</option>)}
+            {codeF[k] && !codeOpts(k).some(([v]) => v === codeF[k]) && <option value={codeF[k]}>{codeF[k]}</option>}</select>)}
+        {Object.values(codeF).some(Boolean) && <button className="btn ghost sm" onClick={() => setCodeF({ dispo_code: '', fe_code: '', tc_code: '' })}>✕ Clear codes</button>}
         <span className="muted" style={{ fontSize: 12 }}>Month:</span>
         {[['', 'All'], ['last', '🗄️ Last'], ['current', '📅 This'], ['next', '🔜 Next']].map(([v, lbl]) =>
           <div key={v || 'all'} className={cx('chip', monthB === v && 'on')} onClick={() => setMonthB(v)}>{lbl}</div>)}
@@ -12160,7 +12174,7 @@ const NAV = {
   manager: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['legal', '⚖️', 'Litigation'], ['map', '📍', 'Field Tracking'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['templates', '💬', 'Communication'], ['devices', '📱', 'Devices'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
   fos: [['dashboard', '📊', 'My Stats'], ['myperf', '🏆', 'My Performance'], ['fcases', '🗂️', 'My Accounts'], ['jointcases', '🤝', 'Joint Cases'], ['fmap', '📍', 'Field Tracking'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
   telecaller: [['dashboard', '📊', 'My Stats'], ['myperf', '🏆', 'My Performance'], ['queue', '📞', 'Calling'], ['sheet', '📊', 'Live Sheet'], ['feedback', '🏦', 'Bank Feedback'], ['ptp', '🤝', 'PTP Tracker'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
-  teamlead: [['tldash', '👥', 'My Team'], ['portfolios', '🗂️', 'My Portfolios'], ['cases', '🗂️', 'Team Accounts'], ['mis', '📈', 'MIS'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['audit', '📜', 'Audit Log'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
+  teamlead: [['tldash', '👥', 'My Team'], ['tlalerts', '🚨', 'Feedback Alerts'], ['portfolios', '🗂️', 'My Portfolios'], ['cases', '🗂️', 'Team Accounts'], ['mis', '📈', 'MIS'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['audit', '📜', 'Audit Log'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
   backend: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['escalations', '🚩', 'Escalations'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
   headoffice: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Portfolios'], ['sheet', '📊', 'Live Sheet'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['map', '📍', 'Field Tracking'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['connections', '🔌', 'Connections'], ['security', '🔒', 'Security']],
   hr: [['manpower', '🧑‍💼', 'Manpower'], ['preqs', '📝', 'Change Requests'], ['leave', '🌴', 'Leave'], ['payroll', '💰', 'Salary & Payslips'], ['profile', '🪪', 'My E-ID'], ['security', '🔒', 'Security']],
@@ -12215,6 +12229,110 @@ function NativeTrackingOnboard({ onDone }) {
       </div>
     </div>
   );
+}
+
+/* ==================== 🚨 Team-lead feedback alerts ==================== */
+// Negative dispositions / remarks logged on the lead's cases. FOS visit alerts rank first (field
+// feedback is first-hand). Own badge, separate from the general 🔔 notifications.
+const TLA_SEV = { high: ['HIGH', '#b91c1c', 'rgba(220,38,38,.12)'], medium: ['MEDIUM', '#b45309', 'rgba(245,158,11,.14)'], low: ['LOW', '#0369a1', 'rgba(14,165,233,.12)'] };
+function TLAlertBell({ onOpen, active }) {
+  const [d, setD] = useState({ unread: 0, high: 0, latest: [] });
+  const last = useRef(0);
+  const load = () => api('/api/tl-alerts/count').then(x => {
+    if (x.unread > last.current && last.current >= 0 && x.latest && x.latest[0]) {
+      const a = x.latest[0];
+      if (last.current > 0 || x.unread > 0) toast('🚨 ' + (a.source === 'FOS' ? 'FOS visit' : 'Caller') + ' negative feedback — ' + (a.customer || '') + ' · ' + (a.disposition || ''));
+    }
+    last.current = x.unread; setD(x);
+  }).catch(() => {});
+  useEffect(() => { last.current = -1; api('/api/tl-alerts/count').then(x => { last.current = x.unread; setD(x); }).catch(() => {});
+    const t = setInterval(load, 60000); return () => clearInterval(t); }, []);
+  return <button className="btn ghost sm" title="Feedback alerts — negative dispositions / remarks on your team's cases"
+    onClick={onOpen} style={{ position: 'relative', fontSize: 18, lineHeight: 1, marginRight: 8, padding: '4px 8px', background: active ? 'rgba(220,38,38,.10)' : 'transparent' }}>
+    🚨{d.unread > 0 && <span style={{ position: 'absolute', top: -5, right: -5, background: d.high ? '#b91c1c' : '#d97706', color: '#fff', borderRadius: 10, fontSize: 10, minWidth: 16, height: 16, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}>{d.unread > 99 ? '99+' : d.unread}</span>}
+  </button>;
+}
+function TLAlertsView({ user, leadId }) {
+  const [tab, setTab] = useState('all');
+  const [f, setF] = useState({ month_bucket: 'current', bank: '', product: '', branch: '', dispo: '', severity: '', status: '', q: '', days: '' });
+  const [d, setD] = useState(null); const [err, setErr] = useState('');
+  const [rev, setRev] = useState(null); const [note, setNote] = useState('');
+  const [drawer, setDrawer] = useState(null);
+  const qs = () => { const p = new URLSearchParams({ source: tab, order: 'priority' }); Object.entries(f).forEach(([k, v]) => v && p.set(k, v)); if (leadId) p.set('lead_id', leadId); return p.toString(); };
+  const load = useCallback(() => { setErr(''); api('/api/tl-alerts?' + qs()).then(setD).catch(e => setErr(e.message)); }, [tab, f, leadId]);
+  useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
+  useEffect(() => { if (!leadId && user.role === 'teamlead') api('/api/tl-alerts/seen', { method: 'POST' }).catch(() => {}); }, []);
+  useDataChanged(load);
+  const set = (k, v) => setF(p => ({ ...p, [k]: v, ...(k === 'bank' ? { product: '', branch: '' } : k === 'product' ? { branch: '' } : {}) }));
+  const combos = (d && d.combos) || [];
+  const uniq = xs => Array.from(new Set(xs.filter(Boolean))).sort();
+  const banks = uniq(combos.map(c => c.bank));
+  const products = uniq(combos.filter(c => !f.bank || c.bank === f.bank).map(c => c.product));
+  const branches = uniq(combos.filter(c => (!f.bank || c.bank === f.bank) && (!f.product || c.product === f.product)).map(c => c.branch));
+  const C = (d && d.counts) || {};
+  const sel = { minWidth: 120, maxWidth: 190, height: 34, padding: '0 8px', fontSize: 13 };
+  const doReview = async (undo) => {
+    try { await api(`/api/tl-alerts/${rev.kind}/${rev.id}/review`, { method: 'POST', body: undo ? { undo: true } : { note } }); toast(undo ? 'Marked open again' : 'Marked reviewed'); setRev(null); setNote(''); load(); }
+    catch (e) { toast(e.message, 'err'); }
+  };
+  const exportX = async () => { toast('Preparing the alerts report…'); try { await download('/api/tl-alerts/export.xlsx?' + qs(), 'Feedback_alerts.xlsx'); } catch (e) { toast(e.message, 'err'); } };
+  return <div>
+    <div className="section-h"><h2 style={{ margin: 0 }}>🚨 Feedback Alerts {d && d.lead && leadId ? '· ' + d.lead.name : ''}</h2>
+      <button className="btn gold sm" onClick={exportX} disabled={!d || !d.total}>⬇ Download report (Excel)</button></div>
+    <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Negative dispositions and remarks logged on your team's cases. <b>FOS visit alerts come first</b> — field feedback is first-hand and needs action first. Mark each one reviewed once you've acted.</p>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+      {[['all', '📋 All', C.all], ['fos', '🚶 FOS visit remarks', C.fos], ['tc', '📞 Caller (TC) remarks', C.tc]].map(([k, l, n]) =>
+        <div key={k} className={cx('chip', tab === k && 'on')} onClick={() => setTab(k)}>{l} {n != null && <b style={{ marginLeft: 4 }}>{n}</b>}</div>)}
+      <span style={{ flex: 1 }} />
+      {C.high > 0 && <span className="pill" style={{ background: 'rgba(220,38,38,.12)', color: '#b91c1c', fontWeight: 700 }}>{C.high} high severity</span>}
+      {C.open > 0 && <span className="pill">{C.open} open</span>}
+    </div>
+    <div className="glass card" style={{ padding: 10, marginBottom: 12 }}><div className="toolbar" style={{ flexWrap: 'wrap', gap: 8 }}>
+      <input className="input" style={{ maxWidth: 220 }} placeholder="Search customer / account / staff / remark" value={f.q} onChange={e => set('q', e.target.value)} />
+      <select className="input" style={sel} value={f.month_bucket} onChange={e => set('month_bucket', e.target.value)}>
+        <option value="current">This month</option><option value="last">Last month</option><option value="next">Next month</option><option value="all">All months</option></select>
+      <select className="input" style={sel} value={f.bank} onChange={e => set('bank', e.target.value)}><option value="">All banks</option>{banks.map(b => <option key={b}>{b}</option>)}</select>
+      <select className="input" style={sel} value={f.product} onChange={e => set('product', e.target.value)}><option value="">{f.bank ? 'All ' + f.bank + ' products' : 'All products'}</option>{products.map(p => <option key={p}>{p}</option>)}</select>
+      <select className="input" style={sel} value={f.branch} onChange={e => set('branch', e.target.value)}><option value="">All locations</option>{branches.map(b => <option key={b}>{b}</option>)}</select>
+      <select className="input" style={{ ...sel, maxWidth: 230 }} value={f.dispo} onChange={e => set('dispo', e.target.value)} title="Disposition code — REFUSED and RTP are grouped (both = refused to pay)">
+        <option value="">All dispositions</option>{((d && d.dispos) || []).map(x => <option key={x.code} value={x.code}>{x.code} ({x.count})</option>)}
+        {f.dispo && !((d && d.dispos) || []).some(x => x.code === f.dispo) && <option value={f.dispo}>{f.dispo}</option>}</select>
+      <select className="input" style={sel} value={f.severity} onChange={e => set('severity', e.target.value)}><option value="">All severities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+      <select className="input" style={sel} value={f.status} onChange={e => set('status', e.target.value)}><option value="">Open + reviewed</option><option value="open">Open only</option><option value="reviewed">Reviewed only</option></select>
+      <select className="input" style={sel} value={f.days} onChange={e => set('days', e.target.value)}><option value="">Any day</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
+      {Object.entries(f).some(([k, v]) => v && !(k === 'month_bucket' && v === 'current')) &&
+        <button className="btn ghost" onClick={() => setF({ month_bucket: 'current', bank: '', product: '', branch: '', dispo: '', severity: '', status: '', q: '', days: '' })}>Clear</button>}
+    </div></div>
+    {err ? <div style={{ color: 'var(--bad)' }}>{err}</div> : !d ? <Loader /> : d.items.length === 0 ?
+      <div className="glass card muted" style={{ padding: 24, textAlign: 'center' }}>No negative feedback for these filters. 👍</div> :
+      <div className="tablewrap" style={{ maxHeight: 'calc(100vh - 330px)', overflow: 'auto' }}><table style={{ fontSize: 12.5 }}>
+        <thead><tr><th>Severity</th><th>When</th><th>Source</th><th>Customer</th><th>Portfolio</th><th>Logged by</th><th>Disposition</th><th>Remark</th><th>Why flagged</th><th>Status</th></tr></thead>
+        <tbody>{d.items.map(a => { const s = TLA_SEV[a.severity] || TLA_SEV.low; return <tr key={a.key} style={{ opacity: a.reviewed ? .6 : 1, boxShadow: a.source === 'FOS' && !a.reviewed ? 'inset 3px 0 0 ' + s[1] : undefined }}>
+          <td><span style={{ fontWeight: 800, fontSize: 11, color: s[1], background: s[2], borderRadius: 6, padding: '2px 7px' }}>{s[0]}</span></td>
+          <td style={{ whiteSpace: 'nowrap' }}>{fmtDT(a.at)}</td>
+          <td>{a.source === 'FOS' ? <b>🚶 FOS visit</b> : '📞 Caller'}</td>
+          <td><a style={{ cursor: 'pointer', fontWeight: 700 }} onClick={async () => { try { setDrawer(await api('/api/cases/' + a.case_id)); } catch (e) { toast(e.message, 'err'); } }}>{a.customer || '#' + a.case_id}</a>
+            <div className="muted mono" style={{ fontSize: 11 }}>{a.account || ''}</div></td>
+          <td>{a.bank} · {a.product}<div className="muted" style={{ fontSize: 11 }}>{a.branch || ''}</div></td>
+          <td>{a.by || '—'}<div className="muted" style={{ fontSize: 11 }}>{a.by_code || ''}</div></td>
+          <td><b style={{ cursor: 'pointer' }} title="Show only this disposition" onClick={() => set('dispo', a.dispo_key)}>{a.disposition_label || a.disposition || '—'}</b></td>
+          <td style={{ maxWidth: 280, whiteSpace: 'pre-wrap' }}>{a.remark || '—'}</td>
+          <td className="muted" style={{ fontSize: 11.5, maxWidth: 200 }}>{(a.reasons || []).join(' · ')}</td>
+          <td>{a.reviewed ? <span title={a.review_note || ''} style={{ color: 'var(--good)', cursor: user.role === 'teamlead' && !leadId ? 'pointer' : 'default' }}
+              onClick={() => { if (user.role === 'teamlead' && !leadId) { setRev(a); setNote(a.review_note || ''); } }}>✓ Reviewed{a.review_note ? ' · ' + a.review_note.slice(0, 30) : ''}</span>
+            : user.role === 'teamlead' && !leadId ? <button className="btn sm" onClick={() => { setRev(a); setNote(''); }}>Mark reviewed</button> : <span style={{ color: s[1], fontWeight: 700 }}>Open</span>}</td>
+        </tr>; })}</tbody></table>
+        {d.total > d.items.length && <div className="muted" style={{ padding: 8 }}>Showing {d.items.length} of {d.total} — narrow the filters or download the report for all.</div>}
+      </div>}
+    {rev && <div className="modal-bg" onClick={() => setRev(null)}><div className="modal glass" onClick={e => e.stopPropagation()} style={{ maxWidth: 460 }}>
+      <div className="section-h"><h3>Review alert — {rev.customer}</h3><button className="btn ghost sm" onClick={() => setRev(null)}>✕</button></div>
+      <p className="muted" style={{ fontSize: 13 }}>{rev.source === 'FOS' ? '🚶 FOS visit' : '📞 Call'} by {rev.by || '—'} · <b>{rev.disposition_label || rev.disposition}</b><br />{rev.remark}</p>
+      <textarea className="input" rows={3} placeholder="What did you do? (optional) — e.g. spoke to FOS, re-visit planned, escalated" value={note} onChange={e => setNote(e.target.value)} style={{ width: '100%' }} />
+      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>{rev.reviewed && <button className="btn ghost" onClick={() => doReview(true)}>Mark open again</button>}
+        <span style={{ flex: 1 }} /><button className="btn gold" onClick={() => doReview(false)}>✓ Mark reviewed</button></div>
+    </div></div>}
+    {drawer && <CaseDrawer c={drawer} onClose={() => setDrawer(null)} onChanged={load} />}
+  </div>;
 }
 
 function NotificationBell({ onOpenCase, style }) {
@@ -14284,6 +14402,7 @@ function Shell({ user, config, onLogout, installEvt, onInstall, canSwitchView, o
       case 'payouts': return <PayrollSection user={user} />;
       case 'payroll': return <PayrollSection user={user} />;
       case 'payslips': return <MyPayslips />;
+      case 'tlalerts': return <TLAlertsView user={user} />;
       case 'attendance': return <AttendanceView user={user} />;
       case 'todo': return <TodoView user={user} />;
       case 'rtsb': return <RTSBView user={user} />;
@@ -14326,6 +14445,7 @@ function Shell({ user, config, onLogout, installEvt, onInstall, canSwitchView, o
           </div>
           <button className="btn ghost sm" title="Attendance" onClick={() => setView('attendance')}
             style={{ marginRight: 8, fontSize: 18, padding: '4px 8px', background: view === 'attendance' ? 'var(--gold-soft,rgba(37,99,235,.12))' : 'transparent' }}>🕐</button>
+          {user.role === 'teamlead' && <TLAlertBell active={view === 'tlalerts'} onOpen={() => setView('tlalerts')} />}
           <NotificationBell onOpenCase={setNotifCase} style={{ marginRight: 10 }} />
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
             <div className="usertag"><div className="avatar">{initials(user.name)}</div>

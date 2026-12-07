@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Search, Sun, Moon, PanelLeftClose, PanelLeftOpen, Bell, LogOut, Repeat, Menu as MenuIcon, ChevronRight, Command, Sparkles, Monitor, Layers3, Box, Palette, Printer, Download, Apple, MonitorDown, Compass, Check, Circle, Settings2, Puzzle, LayoutTemplate,
+  Search, Sun, Moon, PanelLeftClose, PanelLeftOpen, Bell, LogOut, Repeat, Menu as MenuIcon, ChevronRight, Command, Sparkles, Monitor, Layers3, Box, Palette, Printer, Download, Apple, MonitorDown, Compass, Check, Circle, Settings2, Puzzle, LayoutTemplate, Siren,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth.jsx';
 import { useClassic } from '../lib/classic.jsx';
@@ -93,6 +93,7 @@ export default function Shell({ edition, mode, onMode, palette, onPalette, secti
           <span className="top-sep" />
           <UiSwitch />
           <PalettePicker value={palette} onChange={onPalette} />
+          {user && user.role === 'teamlead' && <TlAlertBell active={currentId === 'tlalerts'} onOpen={() => go('tlalerts')} />}
           <Notifications />
           <UserMenu user={user} onLogout={logout} />
         </header>
@@ -201,6 +202,22 @@ function PalettePicker({ value, onChange }) {
       </div>
     </Popover>
   </>);
+}
+
+/** Team lead's own 🚨 badge — negative FOS / caller feedback on their cases (separate from 🔔). */
+function TlAlertBell({ active, onOpen }) {
+  const [d, setD] = useState({ unread: 0, high: 0 });
+  useEffect(() => {
+    const load = () => api('/api/tl-alerts/count').then(setD).catch(() => {});
+    load(); const t = setInterval(load, 60000); return () => clearInterval(t);
+  }, []);
+  useEffect(() => { if (active) setTimeout(() => setD(x => ({ ...x, unread: 0 })), 1500); }, [active]);
+  return (
+    <button className={cx('icon-btn', active && 'on')} style={{ position: 'relative' }} onClick={onOpen}
+      title={d.unread ? `${d.unread} new negative feedback alert(s)${d.high ? ` — ${d.high} high` : ''}` : 'Feedback alerts'} aria-label="Feedback alerts">
+      <Siren />{d.unread > 0 && <span className="badge-dot pulse" style={{ background: d.high ? '#dc2626' : '#d97706' }}>{d.unread > 9 ? '9+' : d.unread}</span>}
+    </button>
+  );
 }
 
 function Notifications() {

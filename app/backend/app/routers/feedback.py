@@ -341,6 +341,7 @@ def refresh_feedback(bank: str, product: str, day: str | None = None, branch: st
 def download_feedback(bank: str, product: str, day: str | None = None, branch: str | None = None,
                       month_bucket: str | None = None,
                       columns: str | None = None, ids: str | None = None,
+                      dispo_code: str | None = None, fe_code: str | None = None, tc_code: str | None = None,
                       db: Session = Depends(get_db),
                       user: models.User = Depends(require_roles(*FEEDBACK_ROLES))):
     """Excel export. `columns` = comma-separated column keys (default all); `ids` = comma-separated
@@ -356,6 +357,11 @@ def download_feedback(bank: str, product: str, day: str | None = None, branch: s
     if ids:
         keep = {int(x) for x in ids.split(",") if x.strip().isdigit()}
         rows = [r for r in rows if r["id"] in keep]
+    # Code filters from the screen (Dispo / FE / TC code) — "(blank)" picks rows with no code.
+    for key, want in (("dispo_code", dispo_code), ("fe_code", fe_code), ("tc_code", tc_code)):
+        if want:
+            w = want.strip().lower()
+            rows = [r for r in rows if ((r.get(key) or "").strip().lower() == w) or (w == "(blank)" and not (r.get(key) or "").strip())]
     keys = [k for k in columns.split(",")] if columns else [c["key"] for c in COLUMNS]
     cols = [c for c in COLUMNS if c["key"] in keys] or COLUMNS
     date_keys = {c["key"] for c in cols if c.get("type") == "date"}

@@ -22,6 +22,7 @@ export function Feedback() {
   const [sel, setSel] = useState(null); const [day, setDay] = useState(istToday()); const [mb, setMb] = useState('current');
   const [filters, setFilters] = useState({}); const [search, setSearch] = useState(''); const [picked, setPicked] = useState({});
   const [colMenu, setColMenu] = useState(false); const [dlCols, setDlCols] = useState(null); const [busy, setBusy] = useState(false);
+  const [codeF, setCodeF] = useState({ dispo_code: '', fe_code: '', tc_code: '' });   // disposition-code dropdown filters
   const cfgL = useLoad(() => api('/api/feedback/config'), []);
   const { data: prodRows } = useLoad(() => api('/api/cases/product-summary').catch(() => []), []);
   const prods = useMemo(() => { const seen = {}, l = []; (prodRows || []).forEach(r => { const k = r.bank + '||' + r.product; if (!seen[k] && r.product !== '—') { seen[k] = 1; l.push({ bank: r.bank, product: r.product }); } }); return l; }, [prodRows]);
@@ -37,12 +38,14 @@ export function Feedback() {
     api('/api/feedback/' + row.id, { method: 'PATCH', body: { field: col.key, value: val } }).catch(() => { toast('Save failed — reloading', 'err'); reload(); }); };
   const refresh = () => { setBusy(true); api('/api/feedback/refresh?' + qbase, { method: 'POST' }).then(() => { reload(); toast('Pulled latest from call & visit logs'); }).catch(() => {}).finally(() => setBusy(false)); };
   const gq = search.trim().toLowerCase(); const gd = gq.replace(/\D/g, '');
-  const shown = rows.filter(r => { const vals = [r.customer, r.phone, ...cols.map(c => r[c.key])];
+  const codeMatch = (r, skip) => Object.entries(codeF).every(([k, val]) => k === skip || !val || (val === '(blank)' ? !String(r[k] || '').trim() : String(r[k] || '').trim().toLowerCase() === val.toLowerCase()));
+  const codeOpts = (key) => { const m = {}; rows.filter(r => codeMatch(r, key)).forEach(r => { const val = String(r[key] || '').trim() || '(blank)'; m[val] = (m[val] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+  const shown = rows.filter(r => { if (!codeMatch(r)) return false; const vals = [r.customer, r.phone, ...cols.map(c => r[c.key])];
     const ms = !gq || vals.some(v => v != null && String(v).toLowerCase().includes(gq)) || (gd && vals.some(v => v != null && String(v).replace(/\D/g, '').includes(gd)));
     return ms && Object.keys(filters).every(k => { const f = (filters[k] || '').toLowerCase(); return !f || String(r[k] ?? '').toLowerCase().includes(f); }); });
   const pickedIds = Object.keys(picked).filter(id => picked[id]);
   const allPicked = shown.length > 0 && shown.every(r => picked[r.id]);
-  const doDl = () => { const keys = cols.filter(c => dlCols.has(c.key)).map(c => c.key).join(','); let url = '/api/feedback/download?' + qbase + '&columns=' + encodeURIComponent(keys); if (pickedIds.length) url += '&ids=' + pickedIds.join(','); download(url, `feedback_${sel.bank}_${sel.product}_${day}.xlsx`); };
+  const doDl = () => { const keys = cols.filter(c => dlCols.has(c.key)).map(c => c.key).join(','); let url = '/api/feedback/download?' + qbase + '&columns=' + encodeURIComponent(keys); if (pickedIds.length) url += '&ids=' + pickedIds.join(','); Object.entries(codeF).forEach(([k, val]) => { if (val) url += '&' + k + '=' + encodeURIComponent(val); }); download(url, `feedback_${sel.bank}_${sel.product}_${day}.xlsx`); };
   const cell = (row, col) => {
     if (col.readonly) return <span>{row[col.key] || '—'}</span>;
     const v = row[col.key] ?? '';
@@ -62,6 +65,11 @@ export function Feedback() {
           {prods.map((p, i) => <option key={i} value={p.bank + '||' + p.product}>{p.bank} · {p.product}</option>)}</select>
         <input type="date" className="input" value={day} onChange={e => setDay(e.target.value)} />
         <Chips value={mb} onChange={setMb} options={MB4} label="Month" />
+        {[['dispo_code', 'Dispo code'], ['fe_code', 'FE (FOS) code'], ['tc_code', 'TC code']].map(([k, dl]) => { const lbl = (cols.find(c => c.key === k) || {}).label || dl; return (
+          <select key={k} className="select" style={{ maxWidth: 210, fontWeight: codeF[k] ? 700 : 400 }} value={codeF[k]} title={'Filter by ' + lbl} onChange={e => setCodeF(f => ({ ...f, [k]: e.target.value }))}>
+            <option value="">{'All ' + lbl}</option>{codeOpts(k).map(([val, n]) => <option key={val} value={val}>{val} ({n})</option>)}
+            {codeF[k] && !codeOpts(k).some(([val]) => val === codeF[k]) && <option value={codeF[k]}>{codeF[k]}</option>}</select>); })}
+        {Object.values(codeF).some(Boolean) && <button className="btn sm ghost" onClick={() => setCodeF({ dispo_code: '', fe_code: '', tc_code: '' })}><X />Clear codes</button>}
         <SearchBox value={search} onChange={setSearch} placeholder="Name, phone or any column" width={260} />
         <div className="grow" /><span className="faint" style={{ fontSize: 12 }}>{shown.length} of {rows.length} rows{pickedIds.length ? ` · ${pickedIds.length} selected` : ''}</span>
         <span className="pop-wrap"><button className={cx('btn sm', colMenu && 'primary')} onClick={() => setColMenu(v => !v)}><Columns3 />Columns</button>

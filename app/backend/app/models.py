@@ -1324,3 +1324,16 @@ def _install_branch_synonyms():
 
 
 _install_branch_synonyms()
+
+
+class TLAlertReview(Base):
+    """A team lead marking one negative-feedback alert (a call or a visit) as reviewed, with a note.
+    Alerts themselves are derived live from call logs / visits; only the review is stored."""
+    __tablename__ = "tl_alert_reviews"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    kind = Column(String(10), nullable=False)            # 'visit' | 'call'
+    ref_id = Column(Integer, nullable=False, index=True)  # Visit.id / CallLog.id
+    note = Column(Text, nullable=True)
+    at = Column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint("user_id", "kind", "ref_id", name="uq_tl_alert_review"),)
