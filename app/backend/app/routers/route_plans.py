@@ -59,6 +59,51 @@ def my_plan(day: str | None = None, db: Session = Depends(get_db), user: models.
     return _mine(db, user, _day(day))
 
 
+@router.get("/route")
+def road_route(from_lat: float, from_lng: float, case_id: int | None = None, to_lat: float | None = None,
+               to_lng: float | None = None, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    """🧭 Road route + spoken-style turn steps from here to a case pin (self-hosted OSRM, or a straight
+    line when OSRM isn't set up)."""
+    from .. import routing
+    if case_id:
+        c = db.get(models.Case, case_id)
+        if not c or c.latitude is None:
+            raise HTTPException(404, "That case has no map pin")
+        if user.role == "fos" and case_id not in {x.id for x in rp.candidates(db, user)} and c.assigned_fos_id != user.id:
+            raise HTTPException(404, "Not one of your cases")
+        to_lat, to_lng = c.latitude, c.longitude
+    if to_lat is None or to_lng is None:
+        raise HTTPException(400, "Destination needed")
+    return routing.route(from_lat, from_lng, to_lat, to_lng, db=db)
+
+
+@router.get("/osrm-check")
+def osrm_check(url: str | None = None, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    """Admin: test the road-routing server (the URL typed in Services, or the saved one)."""
+    if user.role not in ("admin", "techsupport") and not __import__("app.perms", fromlist=["x"]).has_perm(user, "services"):
+        raise HTTPException(403, "Admin only")
+    from .. import routing
+    return {**routing.check(url if url is not None else routing.osrm_url(db)), "url": url if url is not None else routing.osrm_url(db)}
+
+
+@router.post("/me/heading")
+def heading(body: dict = Body(...), db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    """The FOS started (or updated / stopped) in-app navigation to a case — shown live to supervisors."""
+    _fos(user)
+    from .. import routing
+    cid = body.get("case_id")
+    if not cid:
+        user.heading_case_id, user.heading_at, user.heading_info = None, None, None
+        db.commit()
+        return {"ok": True}
+    user.heading_case_id = int(cid)
+    user.heading_at = datetime.now(timezone.utc)
+    user.heading_info = {"distance_m": body.get("distance_m"), "duration_s": body.get("duration_s"),
+                         "route": routing.simplify(body.get("route") or [], 120), "source": body.get("source")}
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/me/nearby")
 def my_nearby(lat: float | None = None, lng: float | None = None, case_id: int | None = None, radius_km: float = rp.NEARBY_KM,
               db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):

@@ -309,6 +309,7 @@ def live(minutes: int = 30, db: Session = Depends(get_db),
                .filter(models.Attendance.date == today,
                        models.Attendance.user_id.in_(list(best.keys()) or [-1])).all()}
     motion = {oid: _heading_of(db, row[0]) for oid, row in best.items()}
+    going, plans = _going_and_plans(db, list(best.keys()), today)
     return [
         schemas.OfficerLocation(
             heading=motion[p.officer_id][0], moving=motion[p.officer_id][1],
@@ -319,9 +320,50 @@ def live(minutes: int = 30, db: Session = Depends(get_db),
             checked_in=checkin.get(p.officer_id, (False, None, None))[0],
             checkin_device=checkin.get(p.officer_id, (False, None, None))[1],
             checkin_platform=checkin.get(p.officer_id, (False, None, None))[2],
+            going_to=going.get(p.officer_id), plan=plans.get(p.officer_id),
         )
         for p, name, branch, banks in best.values()
     ]
+
+
+def _going_and_plans(db, officer_ids, today):
+    """🧭 'heading to' (in-app navigation, last 3 h) + 🗺️ today's plan progress for each officer."""
+    going, plans = {}, {}
+    if not officer_ids:
+        return going, plans
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=3)
+    users = db.query(models.User).filter(models.User.id.in_(officer_ids)).all()
+    want = {u.heading_case_id for u in users if getattr(u, "heading_case_id", None)}
+    pl = db.query(models.RoutePlan).filter(models.RoutePlan.user_id.in_(officer_ids), models.RoutePlan.day == today).all()
+    stops = db.query(models.RoutePlanStop).filter(models.RoutePlanStop.plan_id.in_([x.id for x in pl] or [-1])).all()
+    want |= {s.case_id for s in stops}
+    cases = {c.id: c for c in db.query(models.Case).filter(models.Case.id.in_(want or {-1})).all()}
+    by_plan = {}
+    for s in stops:
+        by_plan.setdefault(s.plan_id, []).append(s)
+    for x in pl:
+        ss = [s for s in by_plan.get(x.id, []) if not s.removed or s.visited_at]
+        nxt = next((s for s in sorted(ss, key=lambda s: s.seq or 0) if not s.visited_at and not s.removed), None)
+        c = cases.get(nxt.case_id) if nxt else None
+        plans[x.user_id] = {"planned": len(ss), "visited": sum(1 for s in ss if s.visited_at),
+                            "next": {"seq": nxt.seq, "case_id": c.id, "customer": c.customer_name,
+                                     "lat": c.latitude, "lng": c.longitude} if c else None}
+    for u in users:
+        at = getattr(u, "heading_at", None)
+        if not u.heading_case_id or not at:
+            continue
+        at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        if at < cutoff:
+            continue
+        c = cases.get(u.heading_case_id)
+        if not c:
+            continue
+        info = u.heading_info or {}
+        going[u.id] = {"case_id": c.id, "customer": c.customer_name, "bank": c.bank,
+                       "pending": float(c.pending_amount or 0), "lat": c.latitude, "lng": c.longitude,
+                       "distance_m": info.get("distance_m"), "eta_s": info.get("duration_s"),
+                       "route": info.get("route") or [], "since": at.isoformat()}
+    return going, plans
 
 
 @router.get("/officer/{officer_id}/trail", response_model=list[schemas.PingOut])

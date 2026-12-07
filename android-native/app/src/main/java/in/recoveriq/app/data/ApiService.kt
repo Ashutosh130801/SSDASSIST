@@ -388,6 +388,13 @@ interface ApiService {
     @POST("api/route-plan/me/generate")
     suspend fun routePlanGenerate(@Body body: Map<String, @JvmSuppressWildcards Any?>): RoutePlanResp
 
+    @GET("api/route-plan/route")
+    suspend fun roadRoute(@Query("from_lat") fromLat: Double, @Query("from_lng") fromLng: Double,
+                          @Query("case_id") caseId: Int): RouteResp
+
+    @POST("api/route-plan/me/heading")
+    suspend fun routeHeading(@Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
     @GET("api/route-plan/me/nearby")
     suspend fun routePlanNearby(@Query("case_id") caseId: Int? = null, @Query("lat") lat: Double? = null,
                                 @Query("lng") lng: Double? = null, @Query("radius_km") radiusKm: Double? = null): NearbyResp

@@ -98,6 +98,9 @@ class User(Base):
     home_lng = Column(Float, nullable=True)
     home_label = Column(String(120), nullable=True)
     plan_size = Column(Integer, nullable=True)           # stops per daily plan (default 10)
+    heading_case_id = Column(Integer, nullable=True)     # 🧭 case the FOS is navigating to in-app right now
+    heading_at = Column(DateTime(timezone=True), nullable=True)
+    heading_info = Column(JSON, nullable=True)           # {distance_m, duration_s, route:[[lat,lng]...]}
     # E-ID / profile lifecycle: staff may edit their own profile ONCE after first login.
     profile_completed = Column(Boolean, default=False)   # they finished their one-time edit
     must_change_password = Column(Boolean, default=False)

@@ -69,7 +69,7 @@ export default function FieldMap() {
     return all.map(a => {
       const p = pos.get(a.id);
       const st = isToday ? (p ? statusOf(p.last_seen) : 'offline') : (a.active ? 'idle' : 'offline');
-      return { ...a, pos: p ? [p.latitude, p.longitude] : null, seen: (p && p.last_seen) || a.last_seen, status: st, checked_in: p ? p.checked_in : undefined, heading: p ? p.heading : null, moving: !!(p && p.moving) };
+      return { ...a, pos: p ? [p.latitude, p.longitude] : null, seen: (p && p.last_seen) || a.last_seen, status: st, checked_in: p ? p.checked_in : undefined, heading: p ? p.heading : null, moving: !!(p && p.moving), going_to: p ? p.going_to : null, plan: p ? p.plan : null };
     });
   }, [roster, live, isToday]);
   const branches = useMemo(() => [...new Set(agents.map(a => a.branch).filter(Boolean))].sort(), [agents]);
@@ -266,6 +266,9 @@ function AgentDetail({ a, date, map, layers, panelOpen, onClose }) {
             <span className="faint" style={{ fontSize: 12 }}><Clock size={12} style={{ verticalAlign: -2 }} /> {ago(a.seen)}</span>
             {a.checked_in === false && <span className="pill warn">Not checked in</span>}
           </div>
+          {a.going_to && <div style={{ fontSize: 12.5, marginTop: 6, color: 'var(--warn, #b45309)', fontWeight: 600 }}>
+            🧭 Heading to {a.going_to.customer || 'case'}{a.going_to.distance_m ? ` · ${a.going_to.distance_m >= 1000 ? (a.going_to.distance_m / 1000).toFixed(1) + ' km' : Math.round(a.going_to.distance_m) + ' m'} left` : ''}{a.going_to.eta_s ? ` · ~${Math.max(1, Math.round(a.going_to.eta_s / 60))} min` : ''}</div>}
+          {a.plan && <div className="faint" style={{ fontSize: 12, marginTop: 2 }}>🗺️ Plan {a.plan.visited}/{a.plan.planned} visited{a.plan.next && !a.going_to ? ` · next #${a.plan.next.seq} ${a.plan.next.customer || ''}` : ''}</div>}
         </div>
         <button className="icon-btn" onClick={() => setMini(true)} title="Minimise (see the map)" aria-label="Minimise"><Minimize2 /></button>
         <button className="icon-btn" onClick={onClose} aria-label="Close"><X /></button>

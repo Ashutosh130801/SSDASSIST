@@ -1113,3 +1113,24 @@ data class RoutePlanResp(
     @Json(name = "no_location") val noLocation: List<NoLocationCase> = emptyList(),
     @Json(name = "remove_reasons") val removeReasons: List<String> = emptyList(),
 )
+
+
+// ---- 🧭 In-app navigation (self-hosted OSRM road route, or straight-line fallback) ----
+@JsonClass(generateAdapter = true)
+data class RouteStep(
+    val text: String = "",
+    @Json(name = "distance_m") val distanceM: Double = 0.0,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val type: String? = null,
+    val modifier: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class RouteResp(
+    val source: String = "straight",
+    @Json(name = "distance_m") val distanceM: Double = 0.0,
+    @Json(name = "duration_s") val durationS: Double = 0.0,
+    val coords: List<List<Double>> = emptyList(),
+    val steps: List<RouteStep> = emptyList(),
+)

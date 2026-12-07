@@ -437,7 +437,9 @@ def add_stop(db, plan, case_id, by_user, reason="added", here=None):
 
 
 def mark_visit(db, user, case, visit):
-    """Hook from visits: tick the stop in today's plan (if it is there)."""
+    """Hook from visits: tick the stop in today's plan (if it is there) and end 'heading to' for it."""
+    if getattr(user, "heading_case_id", None) == case.id:
+        user.heading_case_id, user.heading_at, user.heading_info = None, None, None
     plan = get_plan(db, user.id, today())
     if not plan:
         return

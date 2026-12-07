@@ -516,6 +516,8 @@ class OfficerLocation(BaseModel):
     speed: Optional[float] = None               # m/s from the phone
     activity: Optional[str] = None              # phone motion sensor: still / walking / vehicle …
     moving: Optional[bool] = None
+    going_to: Optional[dict] = None             # 🧭 in-app navigation target {case_id, customer, distance_m, eta_s, route}
+    plan: Optional[dict] = None                 # 🗺️ today's route-plan progress {visited, planned, next}
 
 
 # ---------- AI ----------

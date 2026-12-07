@@ -153,6 +153,45 @@ class RoutePlanTests(unittest.TestCase):
         d = self.c.post("/api/route-plan/me/generate", json={}, headers=self.F).json()
         self.assertFalse(any(x["pinned"] for x in d["stops"]))
 
+    def test_38_routing_and_heading(self):
+        from app import routing
+        from unittest import mock
+        cid = self.ids[3]
+        r = self.c.get(f"/api/route-plan/route?from_lat=17.70&from_lng=83.20&case_id={cid}", headers=self.F).json()
+        self.assertEqual(r["source"], "straight")                      # no OSRM_URL → straight line fallback
+        self.assertTrue(r["distance_m"] > 0 and len(r["coords"]) == 2)
+        # OSRM response is turned into a route + spoken-style steps
+        fake = {"code": "Ok", "routes": [{"distance": 4200.0, "duration": 600.0,
+                "geometry": {"coordinates": [[83.20, 17.70], [83.22, 17.71], [83.24, 17.70]]},
+                "legs": [{"steps": [
+                    {"name": "MG Road", "distance": 300, "maneuver": {"type": "depart", "bearing_after": 90, "location": [83.2, 17.7]}},
+                    {"name": "Beach Road", "distance": 900, "maneuver": {"type": "turn", "modifier": "left", "location": [83.22, 17.71]}},
+                    {"name": "", "distance": 0, "maneuver": {"type": "arrive", "location": [83.24, 17.70]}}]}]}]}
+        class R:
+            status_code = 200
+            def json(self): return fake
+        with mock.patch.object(routing, "get_settings") as gs, mock.patch("httpx.get", return_value=R()):
+            gs.return_value.osrm_url = "http://osrm:5000"
+            out = routing.route(17.70, 83.20, 17.70, 83.24)
+        self.assertEqual(out["source"], "osrm")
+        self.assertEqual(out["coords"][1], [17.71, 83.22])
+        self.assertEqual(out["steps"][1]["text"], "Turn left onto Beach Road")
+        self.assertIn("arrived", out["steps"][-1]["text"])
+        # heading → visible on the live map payload
+        self.assertEqual(self.c.post("/api/route-plan/me/heading", json={"case_id": cid, "distance_m": 900, "duration_s": 180,
+                                     "route": [[17.7, 83.2], [17.7, 83.23]]}, headers=self.F).status_code, 200)
+        db = SessionLocal()
+        db.add(models.LocationPing(officer_id=self.f, latitude=17.70, longitude=83.21)); db.commit(); db.close()
+        admin = SessionLocal(); a = models.User(name="Adm", email="adm@x", role="admin", is_active=True); admin.add(a); admin.commit()
+        A = tok(a.id, "admin"); admin.close()
+        live = self.c.get("/api/tracking/live", headers=A).json()
+        me = next(x for x in live if x["officer_id"] == self.f)
+        self.assertEqual(me["going_to"]["case_id"], cid)
+        self.assertIn("planned", me["plan"])
+        self.c.post("/api/route-plan/me/heading", json={}, headers=self.F)
+        live = self.c.get("/api/tracking/live", headers=A).json()
+        self.assertIsNone(next(x for x in live if x["officer_id"] == self.f)["going_to"])
+
     def test_4_carry_over(self):
         db = SessionLocal()
         u = db.get(models.User, self.f)

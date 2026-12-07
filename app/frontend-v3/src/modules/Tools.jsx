@@ -234,6 +234,18 @@ function AiTest({ v, saved }) {
   </div>;
 }
 
+/* 🧭 Test the self-hosted road-routing server (OSRM) URL typed in Services. */
+function OsrmTest({ url }) {
+  const [r, setR] = useState(null); const [busy, setBusy] = useState(false);
+  return <div className="row wrap" style={{ gap: 8, marginTop: 6, alignItems: 'center' }}>
+    <button className="btn sm" disabled={busy} onClick={() => { setBusy(true); setR(null);
+      api('/api/route-plan/osrm-check?url=' + encodeURIComponent(url || '')).then(setR).catch(e => setR({ ok: false, message: e.message })).finally(() => setBusy(false)); }}>
+      {busy ? 'Testing…' : '🧭 Test road routing'}</button>
+    {r && <span style={{ fontSize: 12.5, color: r.ok ? 'var(--good)' : 'var(--bad)' }}>{r.message}</span>}
+    <span className="faint" style={{ fontSize: 11.5 }}>Server: app/deploy/osrm/osrm_setup.bat (Docker, all India). Save after changing.</span>
+  </div>;
+}
+
 function SvcSettingsForm({ s, onSave }) {
   const [v, setV] = useState({ ...(s.settings || {}) });
   const [keys, setKeys] = useState({}); const [clear, setClear] = useState([]); const [busy, setBusy] = useState(false);
@@ -261,6 +273,7 @@ function SvcSettingsForm({ s, onSave }) {
           {f.type === 'select'
             ? <select className="select" value={v[f.key] ?? ''} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{Object.entries(f.options).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
             : <input className="input" type={f.type === 'number' ? 'number' : f.type === 'time' ? 'time' : 'text'} value={v[f.key] ?? ''} onChange={e => setV({ ...v, [f.key]: e.target.value })} />}
+            {f.key === 'osrm_url' && <OsrmTest url={v[f.key] ?? ''} />}
         </Field>;
       })}
     </div>

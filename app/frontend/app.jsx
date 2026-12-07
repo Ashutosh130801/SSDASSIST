@@ -2737,6 +2737,7 @@ function CasesView({ user }) {
 function LiveMap({ config }) {
   const mapEl = useRef(null); const map = useRef(null); const markers = useRef({});
   const liveTrails = useRef({}); const lastPos = useRef({}); const didFit = useRef(false);
+  const goingLayers = useRef({});   // 🧭 officer → {line, pin} of the case they're navigating to in-app
   const routeLine = useRef(null); const routeMarks = useRef([]); const routeActive = useRef(false); const routeObj = useRef(null);
   const [status, setStatus] = useState('loading'); const [officers, setOfficers] = useState([]);
   const [histOfficer, setHistOfficer] = useState(null); const [dates, setDates] = useState(null);
@@ -2811,7 +2812,20 @@ function LiveMap({ config }) {
           const heading = o.heading != null ? o.heading : (prev && jump >= 15 ? bearingDeg(prev, pos) : (prev ? prev.hd : null));
           const moving = o.moving != null ? o.moving : jump >= 15;
           const devNote = o.checkin_device ? ('\nChecked in from: ' + (o.checkin_platform ? o.checkin_platform + ' · ' : '') + o.checkin_device) : '\nNot checked in today';
-          const title = o.name + (on ? ' · live' : ' · offline ' + agoLabel(o.last_seen)) + devNote;
+          const gt = o.going_to;
+          const title = o.name + (on ? ' · live' : ' · offline ' + agoLabel(o.last_seen)) + devNote
+            + (gt ? `\n🧭 Heading to ${gt.customer || 'case'}${gt.distance_m ? ' · ' + (gt.distance_m >= 1000 ? (gt.distance_m / 1000).toFixed(1) + ' km' : Math.round(gt.distance_m) + ' m') : ''}` : '')
+            + (o.plan ? `\n🗺️ Plan ${o.plan.visited}/${o.plan.planned} visited` : '');
+          // 🧭 in-app navigation: dashed road route (or straight line) from the officer to the case pin
+          const gl = goingLayers.current[o.officer_id];
+          if (gl) { try { gl.line.remove(); gl.pin.remove(); } catch (e) {} delete goingLayers.current[o.officer_id]; }
+          if (gt && gt.lat != null && on) {
+            const pts = (gt.route && gt.route.length > 1) ? gt.route : [[pos.lat, pos.lng], [gt.lat, gt.lng]];
+            const line = L.polyline(pts, { color: '#f59e0b', weight: 4, opacity: .9, dashArray: '8 6' }).addTo(rawMap);
+            const pin = L.circleMarker([gt.lat, gt.lng], { radius: 8, color: '#b45309', weight: 2, fillColor: '#fbbf24', fillOpacity: .95 })
+              .addTo(rawMap).bindTooltip(`${o.name} → ${gt.customer || 'case'}`, { direction: 'top' });
+            goingLayers.current[o.officer_id] = { line, pin };
+          }
           let gm = markers.current[o.officer_id];
           if (!gm) {
             // first sighting — drop the pin where they are
@@ -2842,6 +2856,7 @@ function LiveMap({ config }) {
             try { markers.current[id].setMap(null); } catch (e) {}
             delete markers.current[id];
             if (liveTrails.current[id]) { try { liveTrails.current[id].remove(); } catch (e) {} delete liveTrails.current[id]; }
+            if (goingLayers.current[id]) { try { goingLayers.current[id].line.remove(); goingLayers.current[id].pin.remove(); } catch (e) {} delete goingLayers.current[id]; }
           }
         });
         if (shown.length && !routeActive.current && !didFit.current) { map.current.fitBounds(bounds, 80); didFit.current = true; }
@@ -2988,6 +3003,8 @@ function LiveMap({ config }) {
                 <div><b><span style={{ color: on ? 'var(--good)' : 'var(--ink-dim)' }}>●</span> {o.name}</b>
                   <div className="muted" style={{ fontSize: 11.5 }}>{on ? 'Live now' : 'Offline · seen ' + agoLabel(o.last_seen)}</div>
                   <div className="muted" style={{ fontSize: 11 }}>🏢 {o.branch || '—'}{o.banks && o.banks.length ? ' · 🏦 ' + o.banks.join('/') : ''}</div>
+                  {o.going_to && <div style={{ fontSize: 11.5, color: '#b45309', fontWeight: 600 }}>🧭 Heading to {o.going_to.customer || 'case'}{o.going_to.distance_m ? ` · ${o.going_to.distance_m >= 1000 ? (o.going_to.distance_m / 1000).toFixed(1) + ' km' : Math.round(o.going_to.distance_m) + ' m'} left` : ''}{o.going_to.eta_s ? ` · ~${Math.max(1, Math.round(o.going_to.eta_s / 60))} min` : ''}</div>}
+                  {o.plan && <div className="muted" style={{ fontSize: 11 }}>🗺️ Plan {o.plan.visited}/{o.plan.planned} visited{o.plan.next && !o.going_to ? ` · next #${o.plan.next.seq} ${o.plan.next.customer || ''}` : ''}</div>}
                   <div style={{ fontSize: 11, color: o.checked_in ? 'var(--info)' : 'var(--warn)' }} title={o.checkin_device || ''}>
                     📱 {o.checked_in
                       ? (o.checkin_device
@@ -5915,6 +5932,17 @@ function SvcToggle({ on, disabled, onChange }) {
     <span style={{ position: 'absolute', top: 3, left: on ? 21 : 3, width: 18, height: 18, borderRadius: 9, background: '#fff', transition: 'left .2s', boxShadow: '0 1px 3px rgba(0,0,0,.3)' }} /></span>;
 }
 
+/* 🧭 Services → Field visits: test the self-hosted road-routing server (OSRM). */
+function OsrmTest({ url }) {
+  const [r, setR] = useState(null); const [busy, setBusy] = useState(false);
+  return <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4, flexWrap: 'wrap' }}>
+    <button className="btn sm" disabled={busy} onClick={() => { setBusy(true); setR(null);
+      api('/api/route-plan/osrm-check?url=' + encodeURIComponent(url || '')).then(setR).catch(e => setR({ ok: false, message: e.message })).finally(() => setBusy(false)); }}>
+      {busy ? 'Testing…' : '🧭 Test road routing'}</button>
+    {r && <span style={{ fontSize: 12.5, color: r.ok ? 'var(--good)' : 'var(--bad)' }}>{r.message}</span>}
+    <span className="muted" style={{ fontSize: 11.5 }}>Set up the server with app/deploy/osrm/osrm_setup.bat (Docker, all India) — see OSRM_SETUP.md. Save after changing the URL.</span>
+  </div>;
+}
 function ServicesView({ user }) {
   const [list, setList] = useState(null); const [open, setOpen] = useState(null); const [q, setQ] = useState('');
   const load = () => loadServices(true).then(setList);
@@ -5977,7 +6005,8 @@ function SvcSettings({ s, onSave }) {
         : <><label style={{ fontSize: 12 }}>{f.label}</label>
           {f.type === 'select' ? <select className="input" value={v[f.key] ?? ''} onChange={e => setV({ ...v, [f.key]: e.target.value })}>{Object.entries(f.options).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
             : f.type === 'secret_hint' ? <div className="muted" style={{ fontSize: 12 }}>🔑 {f.default}</div>
-            : <input className="input" type={f.type === 'number' ? 'number' : f.type === 'time' ? 'time' : 'text'} value={v[f.key] ?? ''} onChange={e => setV({ ...v, [f.key]: e.target.value })} />}</>}
+            : <input className="input" type={f.type === 'number' ? 'number' : f.type === 'time' ? 'time' : 'text'} value={v[f.key] ?? ''} onChange={e => setV({ ...v, [f.key]: e.target.value })} />}
+          {f.key === 'osrm_url' && <OsrmTest url={v[f.key] ?? ''} />}</>}
     </div>)}
     {isAi && <AiTestBox v={v} saved={s.settings || {}} />}
     {Object.keys(sec).length > 0 && <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Keys are stored encrypted, never shown again after saving (only the last 4 characters), and every change is written to the Audit Log.</div>}

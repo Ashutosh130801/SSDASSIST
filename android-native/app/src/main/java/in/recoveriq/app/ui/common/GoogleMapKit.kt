@@ -373,3 +373,32 @@ fun GooglePlanMap(
         fit(gm, line)
     })
 }
+
+// ================================================================ 🧭 In-app navigation map
+@Composable
+fun GoogleNavMap(route: List<LatLng>, dest: LatLng, me: LatLng?, follow: Boolean, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val mapView = rememberGoogleMapView()
+    var gMap by remember { mutableStateOf<GoogleMap?>(null) }
+    val holder = remember { arrayOfNulls<Any>(3) }      // [routeLine, meMarker, routeSig]
+    AndroidView(modifier = modifier, factory = {
+        mapView.getMapAsync { gm -> baseSetup(gm); gMap = gm }
+        mapView
+    }, update = {
+        val gm = gMap ?: return@AndroidView
+        val sig = "${route.size}:${route.firstOrNull()}:${route.lastOrNull()}"
+        if (holder[2] != sig) {
+            holder[2] = sig
+            gm.clear(); holder[1] = null
+            if (route.size > 1) gm.addPolyline(PolylineOptions().addAll(route).color(Color.rgb(0x1D, 0x4E, 0xD8)).width(14f).zIndex(1f))
+            gm.addMarker(MarkerOptions().position(dest).title("Customer").icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED)))
+            if (!follow) fit(gm, route + dest)
+        }
+        if (me != null) {
+            val m = holder[1] as? Marker
+            if (m == null) holder[1] = gm.addMarker(MarkerOptions().position(me).icon(pinBitmap(ctx, Color.rgb(0x1D, 0x4E, 0xD8), true)).anchor(0.5f, 0.5f).zIndex(5f))
+            else m.position = me
+            if (follow) gm.animateCamera(CameraUpdateFactory.newLatLngZoom(me, 17f))
+        }
+    })
+}

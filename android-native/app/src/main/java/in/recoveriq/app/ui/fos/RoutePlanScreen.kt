@@ -116,6 +116,7 @@ fun RoutePlanScreen(vm: AuthViewModel, onOpenCase: (Int) -> Unit) {
     var showGenerate by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<PlanStop?>(null) }
+    var navTo by remember { mutableStateOf<PlanStop?>(null) }       // 🧭 in-app navigation target
     // "Other cases near …": a stop of the plan, or where I am right now
     var nearbyOf by remember { mutableStateOf<Triple<String, Int?, Pair<Double, Double>?>?>(null) }
     var myCases by remember { mutableStateOf<List<Case>>(emptyList()) }
@@ -251,7 +252,8 @@ fun RoutePlanScreen(vm: AuthViewModel, onOpenCase: (Int) -> Unit) {
                 val nx = p.next
                 Button(enabled = nx != null, onClick = {
                     nx ?: return@Button
-                    if (nx.lat != null && !nx.rough) Actions.navigate(ctx, nx.lat, nx.lng, nx.customer)
+                    // Stays inside the app (road route + voice); rough / missing pins still search the address in Maps.
+                    if (nx.lat != null && !nx.rough) navTo = nx
                     else Actions.mapsSearch(ctx, listOfNotNull(nx.address, nx.pincode).joinToString(", "))
                 }, modifier = Modifier.weight(1.4f)) { Text(if (nx != null) "Navigate to next (#${nx.seq})" else "All done ✓") }
             }
@@ -289,6 +291,12 @@ fun RoutePlanScreen(vm: AuthViewModel, onOpenCase: (Int) -> Unit) {
                 busy = false
             }
         }
+    }
+    navTo?.let { st ->
+        InAppNavScreen(st, onClose = {
+            navTo = null
+            scope.launch { runCatching { Api.service.routePlan() }.onSuccess { plan = it } }
+        }, onOpenCase = onOpenCase)
     }
     removing?.let { st ->
         RemoveDialog(st, plan?.removeReasons ?: emptyList(), onDismiss = { removing = null }) { reason ->

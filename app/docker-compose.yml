@@ -23,6 +23,19 @@ services:
       timeout: 3s
       retries: 10
 
+  # 🧭 OPTIONAL free road routing for in-app navigation (OpenStreetMap). Build the road graph once with
+  # deploy/osrm/osrm_setup.sh (or .bat), then start with:  docker compose --profile osrm up -d
+  # and set the URL to http://osrm:5000 in ⚙️ Services → Field visits & GPS tracking.  See deploy/OSRM_SETUP.md.
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend
+    profiles: ["osrm"]
+    restart: unless-stopped
+    command: osrm-routed --algorithm mld --max-table-size 200 /data/${OSRM_REGION:-india-latest}.osrm
+    volumes:
+      - ./deploy/osrm/data:/data
+    ports:
+      - "127.0.0.1:5000:5000"
+
   api:
     build: ./backend
     restart: unless-stopped
