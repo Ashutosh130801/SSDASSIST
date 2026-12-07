@@ -1993,6 +1993,15 @@ def timeline(case_id: int, db: Session = Depends(get_db),
                    "recording_url": _play_rec(getattr(cl, "recording_url", None)),
                    "ptp_date": cl.ptp_date.isoformat() if cl.ptp_date else None})
 
+    # 📝 Work log — tracing / enquiries / messages / next step recorded between calls & visits.
+    from .work_log import kind_label as _wk_label, entry_text as _wk_text
+    for w in db.query(models.CaseWorkLog).filter(models.CaseWorkLog.case_id == case_id).all():
+        ev.append({"type": "work", "at": w.created_at, "by": w.user_name or users.get(w.user_id),
+                   "role": w.user_role, "title": _wk_label(w.kind), "detail": _wk_text(w),
+                   "lat": w.latitude, "lng": w.longitude, "kind": w.kind,
+                   "new_phone": w.new_phone, "new_address": w.new_address,
+                   "next_action_date": w.next_action_date.isoformat() if w.next_action_date else None})
+
     # Every other mutation on this case — live-sheet cell edits, reassigns, DPR updates,
     # escalations, contact changes — from the audit trail, so History shows who did what.
     # (Visits/calls/payments already come from their own tables above; skip those actions.)
@@ -2006,7 +2015,7 @@ def timeline(case_id: int, db: Session = Depends(get_db),
     _AUDIT_SKIP = {"payment", "paid", "call", "visit", "import", "download", "login"}
     for a in db.query(models.AuditLog).filter(models.AuditLog.case_id == case_id).all():
         act = (a.action or "").lower()
-        if act in _AUDIT_SKIP:
+        if act in _AUDIT_SKIP or act == "work_log" or (isinstance(a.meta, dict) and a.meta.get("via") == "work_log"):
             continue
         if a.field and (a.old_value is not None or a.new_value is not None):
             detail = f"{a.field}: {a.old_value if a.old_value not in (None, '') else '—'} → " \

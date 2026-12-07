@@ -81,6 +81,7 @@ fun CaseDetailScreen(vm: AuthViewModel, user: User, caseId: Int, onBack: () -> U
     var showPay by remember { mutableStateOf(false) }
     var showLogCall by remember { mutableStateOf(false) }
     var showVisit by remember { mutableStateOf(false) }
+    var showWork by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // "Are you entering the correct amount?" — shown before a payment is saved when the amount was
     // already recorded on this case, or equals / is almost the ENR or TOS. The agent can still save.
@@ -175,6 +176,28 @@ fun CaseDetailScreen(vm: AuthViewModel, user: User, caseId: Int, onBack: () -> U
                         { scope.launch { runCatching { vm.repo.chatCallback(case.id, null) } } }
                     } else null,
                 )
+                // 📝 Work trail between calls & visits: when the case was last worked + the next step.
+                AsyncContent(key = refresh, block = { runCatching { vm.repo.workLog(caseId) }.getOrNull() ?: `in`.recoveriq.app.data.WorkLogList() }) { wl, _ ->
+                    val lt = wl.lastTouch
+                    val (bg, fg, txt) = when {
+                        lt == null -> Triple(Bad.copy(alpha = 0.12f), Bad, "Not worked yet")
+                        lt.days >= 3 -> Triple(Warn.copy(alpha = 0.16f), Warn, "Last worked ${lt.days} days ago")
+                        else -> Triple(Good.copy(alpha = 0.12f), Good, "Last worked " + (if (lt.days == 0) "today" else if (lt.days == 1) "yesterday" else "${lt.days} days ago"))
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Surface(color = bg, shape = RoundedCornerShape(8.dp)) {
+                            Text(txt + (lt?.source?.let { "  ·  " + (if (it == "work") "work update" else it) } ?: ""),
+                                color = fg, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        }
+                        wl.nextStep?.let { n ->
+                            Text("Next: ${n.nextActionLabel ?: "follow-up"} on ${DateUtil.humanDate(n.nextActionDate ?: "")}",
+                                color = BrandBlue, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                if (!lockedForMe) OutlinedButton(onClick = { showWork = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("📝 Work update — trace / new number / address / next step")
+                }
                 // Personal colour highlight — flag to review later (only you see your colours).
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("🔖 Highlight:", color = Muted, style = MaterialTheme.typography.labelMedium)
@@ -287,6 +310,17 @@ fun CaseDetailScreen(vm: AuthViewModel, user: User, caseId: Int, onBack: () -> U
                         }
                     },
                 )
+            }
+            if (showWork) {
+                WorkLogDialog(onDismiss = { showWork = false }, onSave = { body ->
+                    val res = runCatching { vm.repo.addWorkLog(caseId, body) }
+                    if (res.isSuccess) { refresh++; null } else {
+                        val e = res.exceptionOrNull()
+                        val detail = (e as? retrofit2.HttpException)?.response()?.errorBody()?.string()
+                            ?.let { Regex("\"detail\"\\s*:\\s*\"([^\"]+)\"").find(it)?.groupValues?.get(1) }
+                        detail ?: if (e is java.io.IOException) "No signal — tap Save again. Your entry is kept." else (e?.message ?: "Couldn't save")
+                    }
+                })
             }
             amountWarn?.let { (texts, answer) ->
                 AlertDialog(
@@ -614,6 +648,7 @@ private fun TimelineRow(e: TimelineEvent) {
         "payment" -> Good
         "visit" -> BrandBlue
         "call" -> androidx.compose.ui.graphics.Color(0xFFD97706)
+        "work" -> androidx.compose.ui.graphics.Color(0xFF7C9CBF)
         else -> MutedDim
     }
     val fresh = run {

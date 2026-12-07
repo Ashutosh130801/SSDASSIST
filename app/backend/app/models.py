@@ -608,6 +608,32 @@ class AuditLog(Base):
     meta = Column(JSON, default=dict)              # anything extra (case_ids, counts...)
 
 
+class CaseWorkLog(Base):
+    """📝 Continuous work trail on a case BETWEEN calls and visits — tracing a new number /
+    address, reference or neighbour enquiries, messages sent, the customer's situation, the next
+    planned step. Shown in the case History, notes, live sheet and bank-feedback remarks.
+    A traced phone / address is also written onto the case (new_phone / new_address)."""
+    __tablename__ = "case_work_logs"
+
+    id = Column(Integer, primary_key=True)
+    case_id = Column(Integer, ForeignKey("cases.id"), index=True, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    user_name = Column(String(120))
+    user_role = Column(String(20))
+    kind = Column(String(30), index=True)            # see routers/work_log.KINDS
+    remark = Column(Text)
+    new_phone = Column(String(30))
+    new_address = Column(Text)
+    ref_name = Column(String(120))                   # reference / relative / neighbour contacted
+    ref_phone = Column(String(30))
+    ref_relation = Column(String(60))
+    next_action = Column(String(20))                 # call / visit / message / legal / none
+    next_action_date = Column(Date, index=True)
+    latitude = Column(Float)
+    longitude = Column(Float)
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+
+
 class Notification(Base):
     """A message delivered to one user (e.g. a FOS) — currently used when a caller /
     head-office updates a customer's new address or phone on one of their cases."""

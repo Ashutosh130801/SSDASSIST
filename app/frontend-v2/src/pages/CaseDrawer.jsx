@@ -1,5 +1,5 @@
 import React from 'react';
-import { Phone, MessageCircle, Navigation, ExternalLink, MapPin, Wallet, Footprints, PhoneCall, FileClock } from 'lucide-react';
+import { Phone, MessageCircle, Navigation, ExternalLink, MapPin, Wallet, Footprints, PhoneCall, FileClock, NotebookPen } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { inr, fmtDate, fmtTime } from '../lib/format.js';
 import { Drawer, StatusPill, Pill, Skeleton, useLoad, Card } from '../components/ui.jsx';
@@ -8,7 +8,7 @@ import { useAuth } from '../lib/auth.jsx';
 
 const tel = (p) => String(p || '').replace(/[^0-9+]/g, '');
 const wa = (p) => { let d = String(p || '').replace(/\D/g, ''); if (d.length === 10) d = '91' + d; return 'https://wa.me/' + d; };
-const ICON = { visit: Footprints, call: PhoneCall, payment: Wallet };
+const ICON = { visit: Footprints, call: PhoneCall, payment: Wallet, work: NotebookPen };
 
 /** Case detail side-panel. Read view + quick contact actions; logging calls/visits/payments
  *  still happens in the classic case screen (linked) until those forms are redesigned. */

@@ -69,11 +69,21 @@ def case_notes_map(db, case_ids, limit=None, people=None, include_edits=False):
                                 "role": role or "telecaller", "source": "call",
                                 "disposition": disp, "text": txt})
 
+    # 📝 Work log entries (tracing, enquiries, messages, next step) — always part of the trail.
+    from .routers.work_log import kind_label, entry_text
+    for w in db.query(models.CaseWorkLog).filter(models.CaseWorkLog.case_id.in_(ids)).all():
+        nm, role = ppl.get(w.user_id, (w.user_name or "—", w.user_role or ""))
+        out[w.case_id].append({"at": w.created_at, "when": _when(w.created_at), "by": w.user_name or nm,
+                               "role": w.user_role or role, "source": "work",
+                               "disposition": kind_label(w.kind).split(" ", 1)[-1], "text": entry_text(w)})
+
     if include_edits:
         for a in db.query(models.AuditLog).filter(
                 models.AuditLog.case_id.in_(ids),
                 models.AuditLog.action.in_(list(_EDIT_ACTIONS))).all():
             act = (a.action or "").lower()
+            if isinstance(a.meta, dict) and a.meta.get("via") == "work_log":
+                continue                     # already shown as the work-log entry itself
             if a.detail:
                 txt = a.detail
             elif a.field:

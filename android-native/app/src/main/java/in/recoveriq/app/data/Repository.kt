@@ -311,6 +311,10 @@ class Repository(context: Context) {
     suspend fun markNotificationRead(id: Int) = Api.service.markNotificationRead(id)
     suspend fun markAllNotificationsRead() = Api.service.markAllNotificationsRead()
 
+    /** 📝 Work trail of a case (tracing, enquiries, messages, next step) + when it was last worked. */
+    suspend fun workLog(caseId: Int): WorkLogList = Api.service.workLog(caseId)
+    suspend fun addWorkLog(caseId: Int, body: Map<String, Any?>): Map<String, Any?> = Api.service.addWorkLog(caseId, body)
+
     /** Caller / head office records the customer's latest address / phone (notifies the FOS). */
     suspend fun contactUpdate(caseId: Int, newAddress: String?, newPhone: String?): Case =
         Api.service.contactUpdate(caseId, mapOf("new_address" to newAddress, "new_phone" to newPhone))

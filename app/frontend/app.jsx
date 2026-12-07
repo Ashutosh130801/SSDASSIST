@@ -5294,7 +5294,83 @@ function histIcon(d) {
   if (s.includes('RNR') || s.includes('NO ANSWER') || s.includes('SWITCH')) return '📵';
   return '📞';
 }
-const TL_ICON = { created: '🆕', allocated: '📌', visit: '📍', call: '📞', payment: '💰', edit: '✏️' };
+const TL_ICON = { created: '🆕', allocated: '📌', visit: '📍', call: '📞', payment: '💰', edit: '✏️', work: '📝' };
+
+/* 📝 Work log — what the caller / FOS did on this case BETWEEN calls & visits (tracing a new number
+   or address, reference / neighbour / employer enquiries, messages, situation, next step).
+   A traced phone / address is written onto the case everywhere and alerts the people on it. */
+let _WK_KINDS = null;
+function WorkLogPanel({ caseId, onSaved }) {
+  const [meta, setMeta] = useState(_WK_KINDS); const [kind, setKind] = useState('');
+  const E = { remark: '', new_phone: '', new_address: '', ref_name: '', ref_phone: '', ref_relation: '', next_action: '', next_action_date: '' };
+  const [f, setF] = useState(E); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const [list, setList] = useState(null);
+  const load = () => api('/api/case-work/' + caseId).then(setList).catch(() => setList({ entries: [] }));
+  useEffect(() => { if (!_WK_KINDS) api('/api/case-work/kinds').then(m => { _WK_KINDS = m; setMeta(m); }).catch(() => {}); load(); }, [caseId]);
+  const k = meta && meta.kinds.find(x => x.key === kind);
+  const set = (key) => (e) => setF({ ...f, [key]: e.target.value });
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  const save = async () => {
+    setErr('');
+    if (!kind) { setErr('Pick what you did.'); return; }
+    setBusy(true);
+    let pos = {};
+    if (navigator.geolocation && ((store.u || {}).role === 'fos')) {
+      pos = await new Promise(res => navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude }), () => res({}), { timeout: 4000, maximumAge: 120000 }));
+    }
+    try {
+      const r = await api('/api/case-work/' + caseId, { method: 'POST', body: { kind, ...f, ...pos } });
+      toast(r.contact_updated ? 'Saved — new contact updated on the case and the team alerted.' : 'Work update saved.');
+      setF(E); setKind(''); load(); onSaved && onSaved(r);
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  const lt = list && list.last_touch;
+  const ago = lt ? (lt.days === 0 ? 'today' : lt.days === 1 ? 'yesterday' : lt.days + ' days ago') : null;
+  return <div>
+    {list && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8, fontSize: 12.5 }}>
+      <span className="badge" style={{ background: !lt ? 'rgba(220,38,38,.12)' : lt.days >= 3 ? 'rgba(245,158,11,.16)' : 'rgba(22,163,74,.12)', color: !lt ? '#b91c1c' : lt.days >= 3 ? '#b45309' : '#15803d' }}>
+        {lt ? `Last worked ${ago} (${lt.source === 'work' ? 'work update' : lt.source})` : 'Not worked yet'}</span>
+      {list.next_step && <span className="badge" style={{ background: 'rgba(37,99,235,.12)', color: '#1d4ed8' }}>Next: {list.next_step.next_action_label || 'follow-up'} on {fmtDate(list.next_step.next_action_date)}</span>}
+    </div>}
+    <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>What did you do on this case? Record every step between calls and visits so nothing is lost.</div>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+      {(meta ? meta.kinds : []).map(x => <div key={x.key} className={cx('chip', kind === x.key && 'on')} onClick={() => { setKind(x.key); setErr(''); }} style={{ fontSize: 12 }}>{x.emoji} {x.label}</div>)}
+    </div>
+    {kind && <>
+      {k && k.needs === 'phone' && <div className="field"><label>New number traced *</label><input className="input" inputMode="tel" value={f.new_phone} onChange={set('new_phone')} placeholder="10-digit mobile" /></div>}
+      {k && k.needs === 'address' && <div className="field"><label>New address traced *</label><textarea className="input" value={f.new_address} onChange={set('new_address')} placeholder="House no., street, area, landmark, city, pincode" /></div>}
+      {k && k.needs === 'ref' && <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+        <div className="field"><label>Name</label><input className="input" value={f.ref_name} onChange={set('ref_name')} /></div>
+        <div className="field"><label>Relation</label><input className="input" value={f.ref_relation} onChange={set('ref_relation')} placeholder="Brother, friend, landlord…" list="wk-rel" />
+          <datalist id="wk-rel">{['Father', 'Mother', 'Spouse', 'Brother', 'Sister', 'Son', 'Daughter', 'Friend', 'Landlord', 'Colleague', 'Neighbour'].map(r => <option key={r} value={r} />)}</datalist></div>
+        <div className="field"><label>Phone</label><input className="input" inputMode="tel" value={f.ref_phone} onChange={set('ref_phone')} /></div></div>}
+      {k && !['phone', 'address'].includes(k.needs) && <details style={{ margin: '4px 0 8px' }}><summary className="muted" style={{ fontSize: 12, cursor: 'pointer' }}>Also found a new number / address?</summary>
+        <div className="grid2" style={{ gridTemplateColumns: '1fr 2fr', gap: 8, marginTop: 6 }}>
+          <div className="field"><label>New number</label><input className="input" inputMode="tel" value={f.new_phone} onChange={set('new_phone')} /></div>
+          <div className="field"><label>New address</label><input className="input" value={f.new_address} onChange={set('new_address')} /></div></div></details>}
+      <div className="field"><label>Remark {k && !k.needs ? '*' : ''}</label><textarea className="input" value={f.remark} onChange={set('remark')} placeholder="What exactly did you do / learn? Who did you speak to? What did they say?" /></div>
+      <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <div className="field"><label>Next step</label><select className="input" value={f.next_action} onChange={set('next_action')}>
+          <option value="">—</option>{(meta ? meta.next_actions : []).map(a => <option key={a.key} value={a.key}>{a.label}</option>)}</select></div>
+        <div className="field"><label>Next-step date</label><input className="input" type="date" min={today} value={f.next_action_date} onChange={set('next_action_date')} /></div></div>
+      {err && <div style={{ color: 'var(--bad)', fontSize: 12.5, marginBottom: 6 }}>{err}</div>}
+      <div className="toolbar"><button className="btn ghost" onClick={() => { setKind(''); setF(E); setErr(''); }}>Cancel</button><div style={{ flex: 1 }} />
+        <button className="btn gold" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save work update'}</button></div>
+    </>}
+    {list && list.entries.length > 0 && <div style={{ marginTop: 10 }}>
+      <div className="muted" style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Work trail ({list.entries.length})</div>
+      {list.entries.slice(0, 8).map(w => <div key={w.id} className="tl"><div className="ic">📝</div><div style={{ flex: 1 }}>
+        <div style={{ fontWeight: 600, fontSize: 13 }}>{w.label}</div>
+        {w.new_phone && <div style={{ fontSize: 12.5 }}>📞 <b>{w.new_phone}</b></div>}
+        {w.new_address && <div style={{ fontSize: 12.5 }}>📍 {w.new_address}</div>}
+        {(w.ref_name || w.ref_phone) && <div style={{ fontSize: 12.5 }}>👥 {[w.ref_name, w.ref_relation && '(' + w.ref_relation + ')', w.ref_phone].filter(Boolean).join(' ')}</div>}
+        {w.remark && <div style={{ fontSize: 12.5 }}>{w.remark}</div>}
+        {w.next_action_date && <div style={{ fontSize: 12, color: 'var(--info)' }}>Next: {w.next_action_label || 'follow-up'} · {fmtDate(w.next_action_date)}</div>}
+        <div className="muted" style={{ fontSize: 11.5 }}>by {w.by} · {fmtDT(w.at)}</div></div></div>)}
+      {list.entries.length > 8 && <div className="muted" style={{ fontSize: 12 }}>…full trail in 🕘 History</div>}
+    </div>}
+  </div>;
+}
 
 // Personal review-highlight palette (color key → display hex). Shared web-wide.
 const REVIEW_SWATCHES = [['red', '#EF4444'], ['amber', '#F59E0B'], ['green', '#22C55E'], ['blue', '#3B82F6'], ['purple', '#8B5CF6'], ['pink', '#EC4899'], ['grey', '#94A3B8']];
@@ -5648,6 +5724,7 @@ function CaseDrawer({ c, onClose, onChanged, manageBack = true, notice = null, f
           <div className={cx('chip', tab === 'call' && 'on')} onClick={() => setTab('call')}>{ptpOnly ? '📞 Log phone outcome' : '📞 Log call'}</div>
           {!ptpOnly && <div className={cx('chip', tab === 'pay' && 'on')} onClick={() => setTab('pay')}>💰 Record payment</div>}
           <div className={cx('chip', tab === 'msg' && 'on')} onClick={() => setTab('msg')}>💬 Message</div>
+          <div className={cx('chip', tab === 'work' && 'on')} onClick={() => setTab('work')} title="Tracing, enquiries, new number / address, next step">📝 Work update</div>
           </>}
           <div className={cx('chip', tab === 'hist' && 'on')} onClick={() => setTab('hist')}>🕘 History</div>
         </div>
@@ -5716,6 +5793,8 @@ function CaseDrawer({ c, onClose, onChanged, manageBack = true, notice = null, f
             <button className="btn" onClick={() => { try { navigator.clipboard.writeText(msg); toast('Copied'); } catch {} }} disabled={!msg}>Copy</button>
           </div>
         </div>}
+        {!ro && tab === 'work' && <div className="glass card" style={{ background: 'rgba(0,0,0,.18)' }}>
+          <WorkLogPanel caseId={c.id} onSaved={() => { refresh(); onChanged && onChanged(); }} /></div>}
         {tab === 'hist' && <div>
           {hist === null ? <Loader /> : hist.length === 0 ? <p className="muted">No activity yet.</p> :
             hist.map((h, i) => { const fresh = h.at && (Date.now() - new Date(h.at).getTime() < 24 * 3600 * 1000);

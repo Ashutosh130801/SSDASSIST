@@ -960,3 +960,32 @@ data class Performance(
     val trends: Trends = Trends(),
     val portfolios: List<PerfPortfolio> = emptyList(),
 )
+
+
+// ---- 📝 Case work log (tracing / enquiries / next step between calls & visits) ----
+@JsonClass(generateAdapter = true)
+data class WorkLogEntry(
+    val id: Int = 0,
+    val kind: String? = null,
+    val label: String? = null,
+    val remark: String? = null,
+    @Json(name = "new_phone") val newPhone: String? = null,
+    @Json(name = "new_address") val newAddress: String? = null,
+    @Json(name = "ref_name") val refName: String? = null,
+    @Json(name = "ref_phone") val refPhone: String? = null,
+    @Json(name = "ref_relation") val refRelation: String? = null,
+    @Json(name = "next_action_label") val nextActionLabel: String? = null,
+    @Json(name = "next_action_date") val nextActionDate: String? = null,
+    val by: String? = null,
+    val at: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class WorkLastTouch(val at: String? = null, val source: String? = null, val days: Int = 0)
+
+@JsonClass(generateAdapter = true)
+data class WorkLogList(
+    val entries: List<WorkLogEntry> = emptyList(),
+    @Json(name = "last_touch") val lastTouch: WorkLastTouch? = null,
+    @Json(name = "next_step") val nextStep: WorkLogEntry? = null,
+)

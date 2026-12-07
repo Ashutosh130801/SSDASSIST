@@ -381,8 +381,15 @@ interface ApiService {
     @POST("api/notifications/read-all")
     suspend fun markAllNotificationsRead()
 
+    // --- 📝 Case work log ---
+    @GET("api/case-work/{id}")
+    suspend fun workLog(@Path("id") id: Int): WorkLogList
+
+    @POST("api/case-work/{id}")
+    suspend fun addWorkLog(@Path("id") id: Int, @Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
     // --- Customer contact update (caller / head office) ---
-    @PATCH("api/cases/{id}/contact-update")
+    @POST("api/cases/{id}/contact-update")
     suspend fun contactUpdate(@Path("id") id: Int, @Body body: Map<String, String?>): Case
 
     // --- Collaboration / ops (RTSB, To-Do, Live Monitor, Liner, Chat) ---
