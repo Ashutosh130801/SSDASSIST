@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from . import models
 
 # How far a genuine doorstep photo can be from the address pin, by how the pin was obtained.
-RADIUS_M = {"field": 150, "rooftop": 250, "street": 400, "locality": 1000, "pincode": 3000, "city": 8000}
+RADIUS_M = {"field": 150, "fos": 300, "rooftop": 250, "street": 400, "locality": 1000, "pincode": 3000, "city": 8000}
 LEVELS = {"ok": 0, "check": 1, "suspicious": 2}
 LABEL = {"ok": "✅ Verified", "check": "⚠️ Check", "suspicious": "🚩 Suspicious"}
 _PIN_RE = re.compile(r"(?<!\d)(\d{6})(?!\d)")
@@ -53,9 +53,10 @@ def address_slots(case):
     out = {}
     s1_pins = []
     if case.latitude is not None and case.longitude is not None:
-        prec = "field" if (case.location_source or "") == "field" else (case.geo_precision or "locality")
+        src = case.location_source or ""
+        prec = "field" if src == "field" else "fos" if src == "fos_maps" else (case.geo_precision or "locality")
         s1_pins.append((case.latitude, case.longitude, prec))
-    if case.geo_lat is not None and case.geo_lng is not None and (case.location_source or "") == "field":
+    if case.geo_lat is not None and case.geo_lng is not None and (case.location_source or "") in ("field", "fos_maps"):
         s1_pins.append((case.geo_lat, case.geo_lng, case.geo_precision or "locality"))
     if case.address or case.pincode:
         out["1"] = {"label": "Address 1", "text": case.address, "pincode": case.pincode or _pin6(case.address),

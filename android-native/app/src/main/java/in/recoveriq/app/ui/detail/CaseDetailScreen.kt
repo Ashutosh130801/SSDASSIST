@@ -405,7 +405,7 @@ private fun ActionBar(
         ActionBtn("WhatsApp", Icons.Filled.Chat, Modifier.weight(1f)) { Actions.whatsapp(context, case.phone) }
         ActionBtn("Navigate", Icons.Filled.Navigation, Modifier.weight(1f)) {
             // A pincode/city-level pin can be kilometres off — search the address text instead.
-            val roughPin = case.locationSource != "field" && case.geoPrecision in setOf("pincode", "city")
+            val roughPin = case.locationSource !in setOf("field", "fos_maps") && case.geoPrecision in setOf("pincode", "city")
             if (case.latitude == null || roughPin)
                 Actions.mapsSearch(context, listOfNotNull(case.address, case.pincode).joinToString(", "))
             else Actions.navigate(context, case.latitude, case.longitude, case.customerName)
@@ -592,13 +592,13 @@ private fun AddressBlock(case: Case, ctx: android.content.Context) {
     data class Addr(val label: String, val addr: String?, val pin: String?, val lat: Double?, val lng: Double?, val prec: String?)
     val rows = listOf(
         Addr("Address 1", case.address, case.pincode, case.latitude, case.longitude,
-            if (case.locationSource == "field") "field" else case.geoPrecision),
+            when (case.locationSource) { "field" -> "field"; "fos_maps" -> "fos"; else -> case.geoPrecision }),
         Addr("Address 2", case.address2, case.pincode2, case.latitude2, case.longitude2, case.geoPrecision2),
         Addr("Address 3", case.address3, case.pincode3, case.latitude3, case.longitude3, case.geoPrecision3),
     ).filter { !it.addr.isNullOrBlank() || !it.pin.isNullOrBlank() }
     if (rows.isEmpty()) { Field("Address", null); return }
     val multi = rows.size > 1
-    rows.forEach { r ->
+    rows.forEachIndexed { idx, r ->
         val label = if (multi) r.label else "Address"
         val text = listOfNotNull(r.addr?.takeIf { it.isNotBlank() },
             r.pin?.takeIf { it.isNotBlank() }?.let { "($it)" }).joinToString(" ")
@@ -606,6 +606,7 @@ private fun AddressBlock(case: Case, ctx: android.content.Context) {
         val pinNote = when (r.prec) {
             null -> if (r.lat == null) "Not on map yet — use Search" else null
             "field" -> "📍 Pin confirmed at doorstep"
+            "fos" -> "📍 Pin set by FOS in Google Maps"
             "rooftop" -> "📍 Pin: building"
             "street" -> "📍 Pin: street"
             "locality" -> "📍 Pin: area only — Search may be closer"
@@ -624,10 +625,20 @@ private fun AddressBlock(case: Case, ctx: android.content.Context) {
                     modifier = Modifier.weight(1f),
                 ) { Text("🧭 Navigate to pin") }
                 OutlinedButton(
-                    onClick = { Actions.mapsSearch(ctx, query) },
+                    onClick = {
+                        // Remember which case/address — if the FOS finds the place and taps Share →
+                        // RecoverIQ in Google Maps, it becomes this address's pin.
+                        `in`.recoveriq.app.location.MapsShareActivity.remember(ctx, case.id,
+                            r.label.removePrefix("Address ").toIntOrNull()?.toString() ?: "${idx + 1}", case.customerName,
+                            rows.maxOf { it.label.removePrefix("Address ").toIntOrNull() ?: 1 })
+                        Actions.mapsSearch(ctx, query)
+                    },
                     modifier = Modifier.weight(1f),
                 ) { Text("🔍 Search in Maps") }
             }
+            if (r.prec != "field" && r.prec != "fos")
+                Text("Found the exact place in Maps? Tap Share → RecoverIQ to fix this pin.",
+                    color = MutedDim, style = MaterialTheme.typography.labelSmall)
         }
     }
 }

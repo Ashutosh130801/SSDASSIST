@@ -61,7 +61,7 @@ def apply_geocode(case: models.Case, res: dict) -> bool:
     case.geo_lat, case.geo_lng = lat, lng
     case.geo_precision = res.get("precision") or "locality"
     # Don't clobber a field-captured location; otherwise this geocode is the effective pin.
-    if case.location_source != "field":
+    if case.location_source not in ("field", "fos_maps"):
         case.latitude, case.longitude = lat, lng
         case.location_source = "geocoded"
         case.location_updated_at = datetime.now(_IST_TZ)
@@ -75,8 +75,8 @@ def apply_geocode_slot(case: models.Case, res: dict, slot: int) -> bool:
     Returns True when usable coordinates were stored."""
     if res.get("pincode") and not getattr(case, f"pincode{slot}", None):
         setattr(case, f"pincode{slot}", res["pincode"])
-    if getattr(case, f"geo_precision{slot}", None) == "field":
-        return True                      # doorstep-confirmed by a verified visit — keep it
+    if getattr(case, f"geo_precision{slot}", None) in ("field", "fos"):
+        return True                      # doorstep-confirmed / FOS-picked in Maps — keep it
     lat, lng = res.get("lat"), res.get("lng")
     if lat is None or lng is None:
         return False
@@ -205,13 +205,13 @@ def geocode_rebuild(month_bucket: str | None = None, db: Session = Depends(get_d
     n = 0
     for cs in q.all():
         cs.geo_attempted_at = None
-        if cs.location_source != "field":          # never wipe a FOS doorstep GPS pin
+        if cs.location_source not in ("field", "fos_maps"):   # never wipe a FOS doorstep / Maps-picked pin
             cs.latitude = cs.longitude = cs.geo_precision = None
             cs.geo_lat = cs.geo_lng = None
             cs.location_source = None
-        if cs.geo_precision2 != "field":           # keep doorstep-confirmed pins of address 2/3
+        if cs.geo_precision2 not in ("field", "fos"):   # keep doorstep / FOS-picked pins of address 2/3
             cs.latitude2 = cs.longitude2 = cs.geo_precision2 = None
-        if cs.geo_precision3 != "field":
+        if cs.geo_precision3 not in ("field", "fos"):
             cs.latitude3 = cs.longitude3 = cs.geo_precision3 = None
         n += 1
     db.commit()

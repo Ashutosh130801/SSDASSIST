@@ -1010,3 +1010,106 @@ data class FieldStatus(
     @Json(name = "repeat_minutes") val repeatMinutes: Int = 15,
     val alarm: FieldAlarmInfo? = null,
 )
+
+
+// ---- 📍 Pin improvement (phone geocoder + Google Maps share) ----
+@JsonClass(generateAdapter = true)
+data class PinCandidate(
+    @Json(name = "case_id") val caseId: Int = 0,
+    val slot: String = "1",
+    val address: String? = null,
+    val pincode: String? = null,
+    val precision: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class PinCandidates(val items: List<PinCandidate> = emptyList())
+
+
+// ---- 🗺️ Daily route plan ----
+@JsonClass(generateAdapter = true)
+data class PlanStop(
+    @Json(name = "stop_id") val stopId: Int = 0,
+    val seq: Int = 0,
+    @Json(name = "case_id") val caseId: Int = 0,
+    val customer: String? = null,
+    val account: String? = null,
+    val bank: String? = null,
+    val product: String? = null,
+    val pending: Double = 0.0,
+    val phone: String? = null,
+    val address: String? = null,
+    val pincode: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val precision: String? = null,
+    @Json(name = "pin_label") val pinLabel: String? = null,
+    val rough: Boolean = false,
+    val ptp: Boolean = false,
+    val reason: String? = null,
+    val required: Boolean = false,
+    val status: String = "pending",          // pending / visited / removed / missed
+    @Json(name = "remove_reason") val removeReason: String? = null,
+    @Json(name = "visited_at") val visitedAt: String? = null,
+    @Json(name = "leg_km") val legKm: Double? = null,
+    @Json(name = "nearby_count") val nearbyCount: Int = 0,
+    val pinned: Boolean = false,           // moved here by the FOS — stays put when the route re-optimises
+)
+
+@JsonClass(generateAdapter = true)
+data class NearbyCase(
+    @Json(name = "case_id") val caseId: Int = 0,
+    val customer: String? = null, val account: String? = null, val bank: String? = null,
+    val address: String? = null, val pending: Double = 0.0,
+    @Json(name = "distance_km") val distanceKm: Double = 0.0,
+    val ptp: Boolean = false,
+    @Json(name = "high_value") val highValue: String? = null,
+    val rough: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class NearbyResp(val items: List<NearbyCase> = emptyList(), @Json(name = "radius_km") val radiusKm: Double = 1.0)
+
+@JsonClass(generateAdapter = true)
+data class PlanSummary(
+    val planned: Int = 0, val visited: Int = 0, val pending: Int = 0, val missed: Int = 0, val removed: Int = 0,
+    @Json(name = "ptp_total") val ptpTotal: Int = 0, @Json(name = "ptp_done") val ptpDone: Int = 0,
+    @Json(name = "off_plan") val offPlan: Int = 0, @Json(name = "total_visits") val totalVisits: Int = 0,
+    @Json(name = "plan_km") val planKm: Double? = null, @Json(name = "open_km") val openKm: Double? = null,
+    @Json(name = "est_minutes") val estMinutes: Int? = null, @Json(name = "done_pct") val donePct: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class PlanPlace(val lat: Double? = null, val lng: Double? = null, val label: String? = null)
+
+@JsonClass(generateAdapter = true)
+data class OffPlanVisit(
+    @Json(name = "visit_id") val visitId: Int = 0,
+    @Json(name = "case_id") val caseId: Int = 0,
+    val customer: String? = null, val account: String? = null, val bank: String? = null,
+    val disposition: String? = null, val paid: Boolean = false, val amount: Double = 0.0, val at: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class NoLocationCase(
+    @Json(name = "case_id") val caseId: Int = 0,
+    val customer: String? = null, val account: String? = null, val bank: String? = null,
+    val address: String? = null, val pincode: String? = null, val pending: Double = 0.0, val ptp: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class RoutePlanResp(
+    val day: String = "",
+    @Json(name = "has_plan") val hasPlan: Boolean = false,
+    val auto: Boolean = false,
+    val start: PlanPlace? = null,
+    val home: PlanPlace? = null,
+    val size: Int = 10,
+    @Json(name = "first_case_id") val firstCaseId: Int? = null,
+    val stops: List<PlanStop> = emptyList(),
+    @Json(name = "off_plan") val offPlan: List<OffPlanVisit> = emptyList(),
+    val next: PlanStop? = null,
+    val summary: PlanSummary = PlanSummary(),
+    @Json(name = "no_location") val noLocation: List<NoLocationCase> = emptyList(),
+    @Json(name = "remove_reasons") val removeReasons: List<String> = emptyList(),
+)

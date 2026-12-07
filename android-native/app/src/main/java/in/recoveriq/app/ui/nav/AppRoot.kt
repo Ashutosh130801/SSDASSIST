@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Schedule
@@ -481,6 +482,7 @@ private fun navEntriesFor(
             NavEntry("onduty", "On Duty", Icons.Filled.LocationOn) {
                 FieldAgentTrackingScreen(vm, user, onNeedTrackingPermissions, onRequestBatteryExemption)
             },
+            NavEntry("plan", "Today's Plan", Icons.Filled.Directions) { `in`.recoveriq.app.ui.fos.RoutePlanScreen(vm, onOpenCase) },
             NavEntry("fcases", "My Accounts", Icons.Filled.Receipt) { MyCasesScreen(vm, onOpenCase) },
             NavEntry("myvisits", "Today's Visits", Icons.Filled.FactCheck) { MyVisitsScreen(vm, onOpenCase) },
             NavEntry("jointcases", "Joint Cases", Icons.Filled.Handshake) { JointCasesScreen(vm, onOpenCase) },

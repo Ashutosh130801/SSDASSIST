@@ -311,3 +311,65 @@ private fun drawRoute(ctx: Context, gm: GoogleMap, holder: RouteHolder, points: 
         holder.sig = sig
     }
 }
+
+// ================================================================ 🗺️ Daily route plan (numbered stops)
+/** A numbered circle — green ✓ when visited, red for PTP, blue otherwise, grey for missed/removed. */
+fun numberBitmap(ctx: Context, label: String, colorArgb: Int): BitmapDescriptor {
+    val d = (ctx.resources.displayMetrics.density * 28).toInt()
+    val bmp = Bitmap.createBitmap(d, d, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp); val r = d / 2f
+    c.drawCircle(r, r, r * 0.92f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorArgb })
+    c.drawCircle(r, r, r * 0.92f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = d * 0.08f
+    })
+    val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; textSize = d * 0.46f; textAlign = Paint.Align.CENTER; isFakeBoldText = true
+    }
+    c.drawText(label, r, r - (tp.descent() + tp.ascent()) / 2, tp)
+    return BitmapDescriptorFactory.fromBitmap(bmp)
+}
+
+data class PlanPin(val seq: Int, val lat: Double, val lng: Double, val title: String, val snippet: String,
+                   val colorArgb: Int, val label: String, val caseId: Int)
+
+@Composable
+fun GooglePlanMap(
+    stops: List<PlanPin>,
+    start: LatLng?,
+    modifier: Modifier = Modifier,
+    onOpen: (Int) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val mapView = rememberGoogleMapView()
+    var gMap by remember { mutableStateOf<GoogleMap?>(null) }
+    val sig = remember { arrayOf("") }
+    AndroidView(modifier = modifier, factory = {
+        mapView.getMapAsync { gm ->
+            baseSetup(gm)
+            gm.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(20.5937, 78.9629), 4.5f))
+            gm.setOnInfoWindowClickListener { m -> (m.tag as? Int)?.let(onOpen) }
+            gMap = gm
+        }
+        mapView
+    }, update = {
+        val gm = gMap ?: return@AndroidView
+        val s = stops.joinToString { "${it.seq}:${it.label}:${it.colorArgb}" } + "|$start"
+        if (s == sig[0]) return@AndroidView
+        sig[0] = s
+        gm.clear()
+        val line = ArrayList<LatLng>()
+        start?.let {
+            line.add(it)
+            gm.addMarker(MarkerOptions().position(it).title("Start").icon(numberBitmap(ctx, "S", Color.rgb(0x0F, 0x2A, 0x4A))).anchor(0.5f, 0.5f))
+        }
+        stops.forEach { p ->
+            val ll = LatLng(p.lat, p.lng)
+            line.add(ll)
+            gm.addMarker(MarkerOptions().position(ll).title(p.title).snippet(p.snippet)
+                .icon(numberBitmap(ctx, p.label, p.colorArgb)).anchor(0.5f, 0.5f).zIndex(2f))?.tag = p.caseId
+        }
+        if (line.size > 1) gm.addPolyline(PolylineOptions().addAll(line).color(Color.rgb(0x1D, 0x4E, 0xD8)).width(7f)
+            .pattern(listOf(com.google.android.gms.maps.model.Dash(24f), com.google.android.gms.maps.model.Gap(14f))))
+        fit(gm, line)
+    })
+}

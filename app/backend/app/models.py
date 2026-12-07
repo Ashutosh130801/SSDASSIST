@@ -94,6 +94,10 @@ class User(Base):
     ho_manager = Column(Boolean, default=False)
     # Extra admin tasks granted to this (non-admin) user by an admin — see app/perms.py. JSON list of keys.
     extra_perms = Column(JSON, nullable=True)
+    home_lat = Column(Float, nullable=True)              # 🗺️ FOS start point for daily route plans
+    home_lng = Column(Float, nullable=True)
+    home_label = Column(String(120), nullable=True)
+    plan_size = Column(Integer, nullable=True)           # stops per daily plan (default 10)
     # E-ID / profile lifecycle: staff may edit their own profile ONCE after first login.
     profile_completed = Column(Boolean, default=False)   # they finished their one-time edit
     must_change_password = Column(Boolean, default=False)
@@ -174,6 +178,7 @@ class Case(Base):
     geo_lat = Column(Float)                        # geocoder's result (kept even after a field fix)
     geo_lng = Column(Float)
     geo_precision = Column(String(12))            # rooftop / locality / pincode / city / none
+    phone_geo_at = Column(DateTime(timezone=True), nullable=True)   # last on-phone (Android Geocoder) lookup
     location_source = Column(String(12))          # 'geocoded' | 'field' (FOS doorstep GPS)
     location_updated_at = Column(DateTime)
     geo_attempted_at = Column(DateTime)           # last time we tried to geocode this address — set on
@@ -652,6 +657,73 @@ class FieldAlert(Base):
     lead_ids = Column(JSON)                                     # team leads alerted
     created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
     resolved_at = Column(DateTime(timezone=True))               # checked in / visit logged
+
+
+class PinChangeRequest(Base):
+    """📍 A FOS says the map pin of an address is wrong (picked the right place in Google Maps, or
+    confirmed the doorstep on a visit far from a precise-looking pin). Weak pins are fixed at once;
+    a request is raised only when the current pin looked exact — the team lead approves it."""
+    __tablename__ = "pin_change_requests"
+
+    id = Column(Integer, primary_key=True)
+    case_id = Column(Integer, ForeignKey("cases.id"), index=True, nullable=False)
+    slot = Column(String(2), default="1")                      # 1 / 2 / 3
+    source = Column(String(12))                                # maps / visit
+    lat = Column(Float, nullable=False)
+    lng = Column(Float, nullable=False)
+    label = Column(String(300))                                # place name from Maps, if any
+    old_lat = Column(Float)
+    old_lng = Column(Float)
+    old_precision = Column(String(12))
+    distance_m = Column(Float)
+    visit_id = Column(Integer, ForeignKey("visits.id"), nullable=True)
+    requested_by = Column(Integer, ForeignKey("users.id"), index=True)
+    status = Column(String(10), default="pending", index=True)  # pending / approved / rejected
+    decided_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    decided_at = Column(DateTime(timezone=True))
+    note = Column(String(300))
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class RoutePlan(Base):
+    """🗺️ A FOS's planned visits for one day: ~10 nearby cases in an efficient order from their start
+    point, PTPs due today forced in on top. Missed stops carry to the next day."""
+    __tablename__ = "route_plans"
+    __table_args__ = (UniqueConstraint("user_id", "day", name="uq_route_plan_day"),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    day = Column(Date, index=True, nullable=False)
+    start_lat = Column(Float)
+    start_lng = Column(Float)
+    start_label = Column(String(120))
+    first_case_id = Column(Integer, ForeignKey("cases.id"), nullable=True)
+    auto = Column(Boolean, default=False)                 # made by the 08:00 auto-planner
+    total_km = Column(Float)
+    reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True))
+    review_note = Column(String(500))
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class RoutePlanStop(Base):
+    __tablename__ = "route_plan_stops"
+    __table_args__ = (UniqueConstraint("plan_id", "case_id", name="uq_route_plan_case"),)
+
+    id = Column(Integer, primary_key=True)
+    plan_id = Column(Integer, ForeignKey("route_plans.id"), index=True, nullable=False)
+    case_id = Column(Integer, ForeignKey("cases.id"), index=True, nullable=False)
+    seq = Column(Integer, default=0)
+    reason = Column(String(12))           # first / ptp / overdue / carry / nearby / added / tl_push
+    required = Column(Boolean, default=False)
+    pinned_pos = Column(Integer, nullable=True)   # FOS moved it here by hand — stays at this position
+    added_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    removed = Column(Boolean, default=False)
+    remove_reason = Column(String(200))
+    visited_at = Column(DateTime(timezone=True))
+    visit_id = Column(Integer, ForeignKey("visits.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
 class Notification(Base):

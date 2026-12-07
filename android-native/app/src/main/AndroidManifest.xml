@@ -108,6 +108,20 @@
             android:name=".location.MotionReceiver"
             android:exported="false" />
 
+        <!-- 📍 Google Maps → Share → RecoverIQ: set the exact place as an address pin -->
+        <activity
+            android:name=".location.MapsShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="RecoverIQ — set pin"
+            android:theme="@style/Theme.RecoverIQ">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- ⏰ Field alarm: 08:00 check-in alarm + 15-min re-checks -->
         <receiver
             android:name=".location.FieldAlarmReceiver"

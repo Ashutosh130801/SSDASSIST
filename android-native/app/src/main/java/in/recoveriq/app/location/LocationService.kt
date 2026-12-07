@@ -99,6 +99,7 @@ class LocationService : Service() {
                     }
                 }
                 Log.i(TAG, "fix ${use.latitude},${use.longitude} acc=$acc act=${Motion.activity}")
+                runCatching { PlanArrival.onFix(applicationContext, use.latitude, use.longitude) }   // 🗺️ at a planned stop?
                 postLocation(use.latitude, use.longitude, if (use.hasAccuracy()) use.accuracy.toDouble() else null,
                     if (loc.hasSpeed()) loc.speed.toDouble() else null,
                     if (loc.time > 0) loc.time else now)
@@ -118,6 +119,8 @@ class LocationService : Service() {
             kotlinx.coroutines.delay(60_000L)
             while (!stopping) {
                 runCatching { FieldAlarm.check(applicationContext) }
+                runCatching { PhoneGeocode.runDaily(applicationContext) }   // 📍 once a day: improve weak pins
+                runCatching { PlanArrival.refreshIfStale() }                 // 🗺️ today's plan stops for arrival prompts
                 kotlinx.coroutines.delay(5 * 60_000L)
             }
         }

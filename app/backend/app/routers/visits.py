@@ -138,12 +138,37 @@ async def create_visit(
     # "location correct", or automatically on a verified PAID visit (customer was there). A doubtful
     # visit never moves the pin, so a FOS can't "re-home" a customer to where he sits.
     _good_fix = latitude is not None and longitude is not None and not gps_mock and (gps_accuracy or 999) <= 50
-    if _good_fix and trust["level"] == "ok" and (location_correct or (paid and amt > 0)):
+    _confirms = bool(location_correct or (paid and amt > 0))
+    # A wrong map pin must not block its own correction: if the ONLY doubts are distance / pincode
+    # (i.e. "far from the pin"), the pin itself is suspect. Weak pins (area / pincode / city) are moved
+    # to the doorstep at once; a precise-looking pin goes to the team lead to approve.
+    _blocking = [r for r in trust["reasons"] if r.get("sev") in ("check", "suspicious")
+                 and r.get("kind") not in ("distance", "pincode")]
+    from .. import pins as _pins
+    _old_prec = _pins.slot_state(case, slot)[2]
+    if _good_fix and trust["level"] == "ok" and _confirms:
         _vt.set_slot_pin(case, slot, latitude, longitude)
+    elif _good_fix and _confirms and slot in ("1", "2", "3") and not _blocking and _old_prec not in ("field",) \
+            and _pins.is_weak(_old_prec):
+        _vt.set_slot_pin(case, slot, latitude, longitude)
+        trust["reasons"].append({"sev": "info", "text": f"📍 Pin moved to the doorstep — old pin was only {_pins.LABEL.get(_old_prec, _old_prec)}"})
+        visit.trust_reasons = _vt.dumps(trust["reasons"])
+    elif _good_fix and _confirms and slot in ("1", "2", "3") and not _blocking:
+        db.flush()
+        from .pins_api import create_request as _pin_req
+        _pin_req(db, case, slot, latitude, longitude, "visit", user, visit_id=visit.id)
+        trust["reasons"].append({"sev": "info", "text": "📍 New doorstep pin sent to the team lead for approval"})
+        visit.trust_reasons = _vt.dumps(trust["reasons"])
     elif location_correct and latitude and longitude:
         trust["reasons"].append({"sev": "info", "text": "‘Location correct’ not applied — visit not verified"})
         visit.trust_reasons = _vt.dumps(trust["reasons"])
 
+    try:                                    # 🗺️ tick the stop in today's route plan
+        db.flush()
+        from .. import route_plan as _rp
+        _rp.mark_visit(db, user, case, visit)
+    except Exception:
+        pass
     # Roll the case forward so it re-surfaces on the right day and sinks in today's view.
     try:
         pd = datetime.strptime(ptp_date, "%Y-%m-%d").date() if ptp_date else None

@@ -381,6 +381,39 @@ interface ApiService {
     @POST("api/notifications/read-all")
     suspend fun markAllNotificationsRead()
 
+    // --- 🗺️ Daily route plan ---
+    @GET("api/route-plan/me")
+    suspend fun routePlan(@Query("day") day: String? = null): RoutePlanResp
+
+    @POST("api/route-plan/me/generate")
+    suspend fun routePlanGenerate(@Body body: Map<String, @JvmSuppressWildcards Any?>): RoutePlanResp
+
+    @GET("api/route-plan/me/nearby")
+    suspend fun routePlanNearby(@Query("case_id") caseId: Int? = null, @Query("lat") lat: Double? = null,
+                                @Query("lng") lng: Double? = null, @Query("radius_km") radiusKm: Double? = null): NearbyResp
+
+    @POST("api/route-plan/me/start")
+    suspend fun routePlanStart(@Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
+    @POST("api/route-plan/me/stops")
+    suspend fun routePlanAdd(@Body body: Map<String, @JvmSuppressWildcards Any?>): RoutePlanResp
+
+    @POST("api/route-plan/me/stops/{id}/remove")
+    suspend fun routePlanRemove(@Path("id") stopId: Int, @Body body: Map<String, @JvmSuppressWildcards Any?>): RoutePlanResp
+
+    @POST("api/route-plan/me/reorder")
+    suspend fun routePlanReorder(@Body body: Map<String, @JvmSuppressWildcards Any?>): RoutePlanResp
+
+    // --- 📍 Better pins: phone geocoder candidates/results + place shared from Google Maps ---
+    @GET("api/pins/candidates")
+    suspend fun pinCandidates(): PinCandidates
+
+    @POST("api/pins/suggest")
+    suspend fun pinSuggest(@Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
+    @POST("api/pins/from-maps/{id}")
+    suspend fun pinFromMaps(@Path("id") id: Int, @Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
     // --- ⏰ Field discipline (not checked in by 8:00 / no visit for 60 min) ---
     @GET("api/field-alerts/my-status")
     suspend fun fieldStatus(): FieldStatus

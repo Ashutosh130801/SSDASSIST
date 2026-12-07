@@ -4230,7 +4230,7 @@ function FlaggedVisitsModal({ onClose }) {
       toast(`Scored ${r.scored}: ✅ ${r.ok} · ⚠️ ${r.check} · 🚩 ${r.suspicious}`); load(); }
     catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
   };
-  const GEO_LBL = { field: 'Doorstep-confirmed', rooftop: 'Building', street: 'Street', locality: 'Area / locality', pincode: 'Pincode only', city: 'City only', none: 'Not found', not_tried: 'Not geotagged yet' };
+  const GEO_LBL = { field: 'Doorstep-confirmed', fos: 'Set by FOS in Maps', rooftop: 'Building', street: 'Street', locality: 'Area / locality', pincode: 'Pincode only', city: 'City only', none: 'Not found', not_tried: 'Not geotagged yet' };
   // ⛶ Full screen: the popup fills the whole window and the visit list uses all the height.
   const boxStyle = full ? { maxWidth: 'none', width: '100vw', height: '100vh', maxHeight: '100vh', borderRadius: 0, margin: 0, display: 'flex', flexDirection: 'column' }
     : { maxWidth: 1100, width: '97%' };
@@ -4464,7 +4464,7 @@ function addrNavUrl(lat, lng, addr, pin) {
    three separate address columns (address / address2 / address3). */
 function caseAddresses(c) {
   const rows = [
-    { addr: c.address, pin: c.pincode, lat: c.latitude, lng: c.longitude, prec: c.location_source === 'field' ? 'field' : c.geo_precision },
+    { addr: c.address, pin: c.pincode, lat: c.latitude, lng: c.longitude, prec: c.location_source === 'field' ? 'field' : c.location_source === 'fos_maps' ? 'fos' : c.geo_precision },
     { addr: c.address2, pin: c.pincode2, lat: c.latitude2, lng: c.longitude2, prec: c.geo_precision2 },
     { addr: c.address3, pin: c.pincode3, lat: c.latitude3, lng: c.longitude3, prec: c.geo_precision3 },
   ];
@@ -4483,6 +4483,14 @@ function AddressList({ c }) {
             {r.addr || '—'} {r.pin ? `(${r.pin})` : ''}
           </div>
           <div style={{ display: 'flex', gap: 4 }}>
+            {c.id && ['fos', 'telecaller', 'teamlead', 'headoffice', 'manager', 'admin'].includes((store.u || {}).role) &&
+              <button className="btn sm" title="Found the right place in Google Maps? Paste its share link (or lat,lng) to fix this address's pin"
+                onClick={async () => {
+                  const t = window.prompt('Paste the Google Maps share link (or "lat, lng") of the exact place for address ' + (i + 1) + ':');
+                  if (!t || !t.trim()) return;
+                  try { const r2 = await api('/api/pins/from-maps/' + c.id, { method: 'POST', body: { slot: String(i + 1), text: t } }); toast(r2.message || 'Saved'); }
+                  catch (e) { toast(e.message, 'err'); }
+                }}>📌</button>}
             {r.lat != null && !['pincode', 'city'].includes(r.prec) && <a className="btn sm" style={{ whiteSpace: 'nowrap' }} href={addrNavUrl(r.lat, r.lng, r.addr, r.pin)}
                target="_blank" rel="noreferrer" title={`Directions to the saved pin${r.prec ? ' (' + r.prec + ')' : ''}`}>🧭</a>}
             <a className="btn sm" style={{ whiteSpace: 'nowrap' }} href={'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([r.addr, r.pin, 'India'].filter(Boolean).join(', '))}
@@ -4989,11 +4997,12 @@ function FOLiveMap({ config }) {
             any = true;
             // Exact/field-verified pins in gold; approximate (pincode/city centroid) in orange so
             // the FOS knows it's a rough area, not a doorstep.
-            const approx = (c.location_source !== 'field') && ['pincode', 'city'].includes(c.geo_precision);
-            const fill = c.location_source === 'field' ? '#34D399' : (approx ? '#F59E0B' : '#E9C877');
+            const trusted = ['field', 'fos_maps'].includes(c.location_source);
+            const approx = !trusted && ['pincode', 'city'].includes(c.geo_precision);
+            const fill = trusted ? '#34D399' : (approx ? '#F59E0B' : '#E9C877');
             const m = new g.maps.Marker({ position: { lat: c.latitude, lng: c.longitude }, map: map.current, title: c.customer_name,
               icon: { path: g.maps.SymbolPath.CIRCLE, scale: 8, fillColor: fill, fillOpacity: .95, strokeColor: '#7c5b1e', strokeWeight: 1.5 } });
-            const precLbl = c.location_source === 'field' ? 'field-verified 📍'
+            const precLbl = c.location_source === 'field' ? 'field-verified 📍' : c.location_source === 'fos_maps' ? 'set by FOS in Maps 📍'
               : approx ? `approximate (${c.geo_precision})` : (c.geo_precision || 'located');
             const dest = encodeURIComponent(c.address_clean || `${c.latitude},${c.longitude}`);
             const info = new g.maps.InfoWindow({ content:
@@ -12249,13 +12258,13 @@ function TeamFollowManageModal({ onClose, initialId, config }) {
 }
 
 const NAV = {
-  admin: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['sheet', '📊', 'Live Sheet'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['legal', '⚖️', 'Litigation'], ['map', '📍', 'Field Tracking'], ['fieldalerts', '⏰', 'Field Alerts'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['archive', '🗄️', 'Monthly Archive'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['preqs', '📝', 'Change Requests'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['templates', '💬', 'Communication'], ['devices', '📱', 'Devices'], ['ai', '✨', 'AI Assist'], ['connections', '🔌', 'Connections'], ['payroll', '💰', 'Salary & Payslips'], ['security', '🔒', 'Security']],
-  manager: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['legal', '⚖️', 'Litigation'], ['map', '📍', 'Field Tracking'], ['fieldalerts', '⏰', 'Field Alerts'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['templates', '💬', 'Communication'], ['devices', '📱', 'Devices'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
+  admin: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['sheet', '📊', 'Live Sheet'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['legal', '⚖️', 'Litigation'], ['map', '📍', 'Field Tracking'], ['fieldalerts', '⏰', 'Field Alerts'], ['routeplans', '🗺️', 'Route Plans'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['archive', '🗄️', 'Monthly Archive'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['preqs', '📝', 'Change Requests'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['templates', '💬', 'Communication'], ['devices', '📱', 'Devices'], ['ai', '✨', 'AI Assist'], ['connections', '🔌', 'Connections'], ['payroll', '💰', 'Salary & Payslips'], ['security', '🔒', 'Security']],
+  manager: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['legal', '⚖️', 'Litigation'], ['map', '📍', 'Field Tracking'], ['fieldalerts', '⏰', 'Field Alerts'], ['routeplans', '🗺️', 'Route Plans'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['templates', '💬', 'Communication'], ['devices', '📱', 'Devices'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
   fos: [['dashboard', '📊', 'My Stats'], ['myperf', '🏆', 'My Performance'], ['fcases', '🗂️', 'My Accounts'], ['jointcases', '🤝', 'Joint Cases'], ['fmap', '📍', 'Field Tracking'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
   telecaller: [['dashboard', '📊', 'My Stats'], ['myperf', '🏆', 'My Performance'], ['queue', '📞', 'Calling'], ['sheet', '📊', 'Live Sheet'], ['feedback', '🏦', 'Bank Feedback'], ['ptp', '🤝', 'PTP Tracker'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
-  teamlead: [['tldash', '👥', 'My Team'], ['tlalerts', '🚨', 'Feedback Alerts'], ['portfolios', '🗂️', 'My Portfolios'], ['cases', '🗂️', 'Team Accounts'], ['mis', '📈', 'MIS'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['audit', '📜', 'Audit Log'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
+  teamlead: [['tldash', '👥', 'My Team'], ['tlalerts', '🚨', 'Feedback Alerts'], ['routeplans', '🗺️', 'Route Plans'], ['portfolios', '🗂️', 'My Portfolios'], ['cases', '🗂️', 'Team Accounts'], ['mis', '📈', 'MIS'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['audit', '📜', 'Audit Log'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
   backend: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['escalations', '🚩', 'Escalations'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
-  headoffice: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Portfolios'], ['sheet', '📊', 'Live Sheet'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['map', '📍', 'Field Tracking'], ['fieldalerts', '⏰', 'Field Alerts'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['connections', '🔌', 'Connections'], ['security', '🔒', 'Security']],
+  headoffice: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Portfolios'], ['sheet', '📊', 'Live Sheet'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['map', '📍', 'Field Tracking'], ['fieldalerts', '⏰', 'Field Alerts'], ['routeplans', '🗺️', 'Route Plans'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['connections', '🔌', 'Connections'], ['security', '🔒', 'Security']],
   hr: [['manpower', '🧑‍💼', 'Manpower'], ['preqs', '📝', 'Change Requests'], ['leave', '🌴', 'Leave'], ['payroll', '💰', 'Salary & Payslips'], ['profile', '🪪', 'My E-ID'], ['security', '🔒', 'Security']],
   it: [['attendance', '🕐', 'Attendance'], ['profile', '🪪', 'My E-ID'], ['leave', '🌴', 'Leave'], ['security', '🔒', 'Security']],
   staff: [['attendance', '🕐', 'Attendance'], ['profile', '🪪', 'My E-ID'], ['leave', '🌴', 'Leave'], ['security', '🔒', 'Security']],
@@ -12333,7 +12342,169 @@ function TLAlertBell({ onOpen, active }) {
 }
 /* ⏰ Field discipline — FOS not checked in by 8:00, or no visit for 60+ min during 8:00–19:00.
    Raised by the server every few minutes; the FOS phone rings, the team lead(s) are notified. */
+/* 📍 Pin approvals — a FOS says an address's pin is wrong where the current pin looked exact (from a
+   Google-Maps share or a doorstep visit far from it). Weak pins are fixed automatically; these wait. */
+/* 🗺️ Route plans — each FOS's daily plan vs what they actually did (team lead / manager / HO / admin). */
+const RP_WHY = { first: 'Chosen first', ptp: 'PTP due', high_pos: '💰 High POS', high_stab: '💰 High STAB', high_norm: '💰 High NORM', overdue: 'Not visited 7+ days', carry: 'Missed yesterday', nearby: 'Nearby', added: 'Added by FOS', tl_push: 'Added by team lead' };
+const RP_ST = { visited: ['✓ Visited', '#15803d', 'rgba(22,163,74,.12)'], pending: ['Pending', '#1d4ed8', 'rgba(37,99,235,.1)'], missed: ['Missed', '#b91c1c', 'rgba(220,38,38,.12)'], removed: ['Removed', '#6b7280', 'rgba(107,114,128,.12)'] };
+function RoutePlanMap({ d }) {
+  const ref = useRef(null); const mapRef = useRef(null);
+  useEffect(() => {
+    let dead = false;
+    loadMaps().then(() => {
+      const L = window.L; if (dead || !L || !ref.current) return;
+      if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
+      const m = L.map(ref.current, { zoomControl: true }); mapRef.current = m;
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+      const pts = [];
+      if (d.start && d.start.lat != null) { pts.push([d.start.lat, d.start.lng]); L.marker([d.start.lat, d.start.lng], { icon: L.divIcon({ className: '', html: '<div style="width:22px;height:22px;border-radius:5px;background:#0f2a4a;color:#fff;font:600 11px sans-serif;display:flex;align-items:center;justify-content:center">S</div>' }) }).addTo(m).bindPopup('Start: ' + (d.start.label || '')); }
+      const plan = [];
+      (d.stops || []).filter(x => x.lat != null && x.status !== 'removed').forEach(x => {
+        const col = x.status === 'visited' ? '#16a34a' : x.status === 'missed' ? '#9ca3af' : x.ptp ? '#dc2626' : '#1d4ed8';
+        plan.push([x.lat, x.lng]); pts.push([x.lat, x.lng]);
+        L.marker([x.lat, x.lng], { icon: L.divIcon({ className: '', html: `<div style="width:24px;height:24px;border-radius:50%;background:${col};color:#fff;border:2px solid #fff;font:600 11px sans-serif;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.3)">${x.status === 'visited' ? '✓' : x.seq}</div>` }) })
+          .addTo(m).bindPopup(`<b>#${x.seq} ${(x.customer || '').replace(/</g, '')}</b><br>${x.bank || ''} · ${RP_ST[x.status][0]}${x.ptp ? ' · ★ PTP' : ''}`);
+      });
+      if (d.start && d.start.lat != null) plan.unshift([d.start.lat, d.start.lng]);
+      if (plan.length > 1) L.polyline(plan, { color: '#1d4ed8', weight: 3, dashArray: '6 6', opacity: .8 }).addTo(m);
+      if ((d.actual_route || []).length > 1) { L.polyline(d.actual_route, { color: '#f59e0b', weight: 4, opacity: .85 }).addTo(m); d.actual_route.forEach(p => pts.push(p)); }
+      (d.off_plan || []).filter(v => v.lat != null).forEach(v => {
+        L.circleMarker([v.lat, v.lng], { radius: 7, color: '#7c3aed', fillColor: '#a78bfa', fillOpacity: .9 }).addTo(m).bindPopup('Off-plan: ' + (v.customer || '').replace(/</g, ''));
+        pts.push([v.lat, v.lng]);
+      });
+      if (pts.length) m.fitBounds(pts, { padding: [30, 30], maxZoom: 15 }); else m.setView([17.7, 83.3], 11);
+    }).catch(() => {});
+    return () => { dead = true; if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; } };
+  }, [d]);
+  return <div ref={ref} style={{ height: 380, borderRadius: 10, border: '1px solid var(--line, #e5e7eb)' }} />;
+}
+function RoutePlanDetail({ uid, day, onBack }) {
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [note, setNote] = useState('');
+  const [q, setQ] = useState(''); const [found, setFound] = useState([]); const [size, setSize] = useState('');
+  const load = () => api(`/api/route-plan/team/${uid}?day=${day}`).then(x => { setD(x); setNote((x.review && x.review.note) || ''); setSize(String(x.size || 10)); }).catch(e => setErr(e.message));
+  useEffect(() => { load(); }, [uid, day]);
+  useEffect(() => { if (!q.trim()) { setFound([]); return; } const t = setTimeout(() => api(`/api/route-plan/team/${uid}/cases?q=${encodeURIComponent(q)}`).then(r => setFound(r.items)).catch(() => {}), 300); return () => clearTimeout(t); }, [q]);
+  if (err) return <div className="glass card" style={{ color: 'var(--bad)' }}>{err}</div>;
+  if (!d) return <Loader />;
+  const S = d.summary;
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  return <div>
+    <div className="section-h"><h2 style={{ margin: 0 }}>🗺️ {d.fos.name} {d.fos.emp_code ? '· ' + d.fos.emp_code : ''} — {fmtDate(day)}</h2>
+      <div style={{ display: 'flex', gap: 8 }}><button className="btn sm" onClick={onBack}>← All FOS</button>
+        <button className="btn gold sm" onClick={() => download(`/api/route-plan/team-export.xlsx?day_from=${day}&uid=${uid}`, `Route_plan_${d.fos.name}_${day}.xlsx`).catch(e => toast(e.message, 'err'))}>⬇ Excel</button></div></div>
+    {!d.has_plan && <div className="glass card" style={{ background: 'rgba(220,38,38,.08)' }}>No plan was made for this day{S.off_plan ? ` — ${S.off_plan} visit(s) done without a plan` : ''}.</div>}
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
+      <span className="pill">Planned {S.planned}</span><span className="pill" style={{ color: '#15803d' }}>Visited {S.visited}{S.done_pct != null ? ` (${S.done_pct}%)` : ''}</span>
+      <span className="pill" style={{ color: '#b91c1c' }}>Missed {S.missed}</span><span className="pill">Removed {S.removed}</span>
+      <span className="pill">★ PTP {S.ptp_done}/{S.ptp_total}</span><span className="pill" style={{ color: '#7c3aed' }}>Off-plan {S.off_plan}</span>
+      <span className="pill">Planned ~{S.plan_km ?? '—'} km · actual {S.actual_km ?? '—'} km</span>{d.auto && <span className="pill">Auto-planned at 8:00</span>}
+    </div>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.1fr) minmax(0,1fr)', gap: 12 }}>
+      <div><RoutePlanMap d={d} /><div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>Numbered = plan (blue dashed line) · orange line = real GPS route · purple = off-plan visits · S = start</div></div>
+      <div>
+        <div className="tablewrap" style={{ maxHeight: 380, overflow: 'auto' }}><table style={{ fontSize: 12.5 }}>
+          <thead><tr><th>#</th><th>Customer</th><th>Why</th><th>Status</th><th>Time</th></tr></thead>
+          <tbody>{d.stops.map(x => { const st = RP_ST[x.status] || RP_ST.pending; return <tr key={x.stop_id}>
+            <td>{x.seq}</td><td><b>{x.ptp ? '★ ' : ''}{x.customer}</b><div className="muted" style={{ fontSize: 11 }}>{x.bank} · {INR(x.pending)}{x.rough ? ' · rough pin' : ''}</div></td>
+            <td style={{ fontSize: 11.5 }}>{RP_WHY[x.reason] || x.reason}{x.required ? ' ·req' : ''}{x.high_value ? <div className="muted" style={{ fontSize: 10.5 }}>POS {INR(x.pos)}{x.stab ? ' · STAB ' + INR(x.stab) : ''}{x.norm ? ' · NORM ' + INR(x.norm) : ''}</div> : null}</td>
+            <td><span className="pill" style={{ background: st[2], color: st[1] }}>{st[0]}</span>{x.remove_reason && <div className="muted" style={{ fontSize: 11 }}>{x.remove_reason}</div>}</td>
+            <td>{x.visited_at ? fmtTime(x.visited_at) : ''}</td></tr>; })}</tbody></table></div>
+        {d.off_plan.length > 0 && <div style={{ marginTop: 8 }}><b style={{ fontSize: 13 }}>Off-plan visits</b>
+          {d.off_plan.map(v => <div key={v.visit_id} style={{ fontSize: 12.5 }}>· {fmtTime(v.at)} {v.customer} — {v.disposition || 'visit'}{v.paid ? ` · paid ${INR(v.amount)}` : ''}</div>)}</div>}
+      </div>
+    </div>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 12, marginTop: 12 }}>
+      <div className="glass card"><b style={{ fontSize: 13 }}>Review</b>
+        <textarea className="input" value={note} onChange={e => setNote(e.target.value)} placeholder="Comment for the FOS (optional) — they get it as a notification" style={{ marginTop: 6 }} />
+        <div className="toolbar"><span className="muted" style={{ fontSize: 12 }}>{d.review && d.review.at ? `Reviewed by ${d.review.by_name || ''} · ${fmtDT(d.review.at)}` : 'Not reviewed yet'}</span><div style={{ flex: 1 }} />
+          <button className="btn gold sm" disabled={!d.has_plan} onClick={() => api(`/api/route-plan/team/${uid}/review?day=${day}`, { method: 'POST', body: { note } }).then(() => { toast('Marked reviewed'); load(); }).catch(e => toast(e.message, 'err'))}>✓ Mark reviewed</button></div></div>
+      <div className="glass card"><b style={{ fontSize: 13 }}>Add a case to their plan</b>
+        <div className="muted" style={{ fontSize: 12 }}>Goes in as a required stop for {day === today ? 'today' : fmtDate(day)} (only today or tomorrow).</div>
+        <input className="input" value={q} onChange={e => setQ(e.target.value)} placeholder="Search their cases: name / account / area" style={{ marginTop: 6 }} />
+        {found.slice(0, 8).map(c => <div key={c.case_id} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12.5, padding: '3px 0' }}>
+          <span style={{ flex: 1 }}>{c.ptp ? '★ ' : ''}{c.customer} · {c.bank} · {INR(c.pending)}{!c.located ? ' · no pin' : ''}</span>
+          <button className="btn sm" onClick={() => api(`/api/route-plan/team/${uid}/push`, { method: 'POST', body: { case_id: c.case_id, day } }).then(() => { toast('Added'); setQ(''); load(); }).catch(e => toast(e.message, 'err'))}>+ Add</button></div>)}
+        <div className="toolbar" style={{ marginTop: 8 }}><span className="muted" style={{ fontSize: 12 }}>Stops per day</span>
+          <input className="input" type="number" min="3" max="40" value={size} onChange={e => setSize(e.target.value)} style={{ maxWidth: 80 }} />
+          <button className="btn sm" onClick={() => api(`/api/route-plan/team/${uid}/size`, { method: 'PUT', body: { size: Number(size) } }).then(() => toast('Saved — used from the next plan')).catch(e => toast(e.message, 'err'))}>Save</button></div></div>
+    </div>
+  </div>;
+}
+function RoutePlansView({ user }) {
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  const [day, setDay] = useState(today); const [to, setTo] = useState(today);
+  const [d, setD] = useState(null); const [err, setErr] = useState(''); const [open, setOpen] = useState(null); const [f, setF] = useState('');
+  useEffect(() => { setD(null); api('/api/route-plan/team?day=' + day).then(x => { setD(x); setErr(''); }).catch(e => setErr(e.message)); }, [day, open]);
+  if (open) return <RoutePlanDetail uid={open} day={day} onBack={() => setOpen(null)} />;
+  const S = (d && d.summary) || {};
+  const STL = { good: ['Good', '#15803d', 'rgba(22,163,74,.12)'], review: ['Review', '#b45309', 'rgba(245,158,11,.16)'], no_plan: ['No plan', '#b91c1c', 'rgba(220,38,38,.12)'] };
+  const rows = ((d && d.rows) || []).filter(r => !f || r.status === f);
+  return <div>
+    <div className="section-h"><h2 style={{ margin: 0 }}>🗺️ Route plans</h2>
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <input className="input" type="date" value={day} onChange={e => { setDay(e.target.value); if (e.target.value > to) setTo(e.target.value); }} style={{ maxWidth: 160 }} />
+        <span className="muted" style={{ fontSize: 12 }}>to</span><input className="input" type="date" value={to} onChange={e => setTo(e.target.value)} style={{ maxWidth: 160 }} />
+        <button className="btn gold sm" onClick={() => download(`/api/route-plan/team-export.xlsx?day_from=${day}&day_to=${to}`, `Route_plans_${day}${to !== day ? '_to_' + to : ''}.xlsx`).catch(e => toast(e.message, 'err'))}>⬇ Download Excel</button></div></div>
+    <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>Each field officer's planned visits for the day (≈10 nearby cases in the most efficient route order, starting at the FOS's chosen case or the one nearest their start; PTPs due and high POS / STAB / NORM cases are always included) against what they actually visited. Open a FOS to see the plan on the map beside their real GPS route, mark it reviewed, or add a case to their plan.</p>
+    {err && <div className="glass card" style={{ color: 'var(--bad)' }}>{err}</div>}
+    {d && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 8, margin: '8px 0' }}>
+      {[['Plan done', S.done_pct != null ? S.done_pct + '%' : '—'], ['Visited / planned', `${S.visited}/${S.planned}`], ['PTP covered', `${S.ptp_done}/${S.ptp_total}`], ['Off-plan visits', S.off_plan], ['No plan made', S.no_plan]].map(([l, v]) =>
+        <div key={l} className="glass card" style={{ padding: '10px 12px' }}><div className="muted" style={{ fontSize: 11.5 }}>{l}</div><div style={{ fontSize: 20, fontWeight: 700 }}>{v}</div></div>)}</div>}
+    <div className="toolbar" style={{ gap: 6 }}>{[['', 'All'], ['review', 'Needs review'], ['no_plan', 'No plan'], ['good', 'Good']].map(([k, l]) =>
+      <div key={k} className={cx('chip', f === k && 'on')} onClick={() => setF(k)}>{l}</div>)}</div>
+    {!d ? <Loader /> : !rows.length ? <div className="glass card muted">No field officers here.</div> :
+      <div className="tablewrap"><table style={{ fontSize: 12.5 }}>
+        <thead><tr><th>FOS</th><th>Branch</th><th>Planned</th><th>Visited</th><th>Missed</th><th>★ PTP</th><th>Off-plan</th><th>Planned km</th><th>Status</th><th></th></tr></thead>
+        <tbody>{rows.map(r => { const st = STL[r.status] || STL.review; return <tr key={r.user_id} style={{ cursor: 'pointer' }} onClick={() => setOpen(r.user_id)}>
+          <td><b>{r.name}</b><div className="muted" style={{ fontSize: 11 }}>{r.emp_code}{r.auto ? ' · auto-plan' : ''}</div></td><td>{r.branch || '—'}</td>
+          <td>{r.has_plan ? r.planned : '—'}</td><td>{r.visited}{r.done_pct != null ? ` (${r.done_pct}%)` : ''}</td><td>{r.missed || 0}</td>
+          <td>{r.ptp_done}/{r.ptp_total}</td><td>{r.off_plan}</td><td>{r.plan_km ?? '—'}</td>
+          <td><span className="pill" style={{ background: st[2], color: st[1] }}>{st[0]}</span>{r.reviewed && <span className="muted" style={{ fontSize: 11 }}> ✓ reviewed</span>}</td>
+          <td><button className="btn ghost sm">Open →</button></td></tr>; })}</tbody></table></div>}
+  </div>;
+}
+
+function PinApprovalsView({ onBack }) {
+  const [st, setSt] = useState('pending'); const [d, setD] = useState(null); const [err, setErr] = useState('');
+  const load = () => api('/api/pin-requests?status=' + st).then(x => { setD(x); setErr(''); }).catch(e => setErr(e.message));
+  useEffect(() => { load(); }, [st]);
+  const decide = async (r, approve) => {
+    let note = '';
+    if (!approve) { note = window.prompt('Reason for rejecting (optional):') ; if (note === null) return; }
+    try { await api(`/api/pin-requests/${r.id}/decide`, { method: 'POST', body: { approve, note } }); toast(approve ? 'Pin updated' : 'Rejected'); load(); }
+    catch (e) { toast(e.message, 'err'); }
+  };
+  const mapL = (lat, lng) => `https://maps.google.com/?q=${lat},${lng}`;
+  return <div>
+    <div className="section-h"><h2 style={{ margin: 0 }}>📍 Pin approvals</h2>{onBack && <button className="btn sm" onClick={onBack}>← Back</button>}</div>
+    <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>A field officer found that an address's map pin is wrong — either by picking the place in Google Maps or by confirming the doorstep on a visit far from the pin. Pins that were only area / pincode / city level are fixed automatically; these replace a pin that <b>looked exact</b>, so they need your OK. Compare the two map links before approving.</p>
+    <div className="toolbar" style={{ gap: 6 }}>{[['pending', 'Waiting'], ['approved', 'Approved'], ['rejected', 'Rejected']].map(([k, l]) =>
+      <div key={k} className={cx('chip', st === k && 'on')} onClick={() => setSt(k)}>{l}{k === 'pending' && d && st === 'pending' ? ' ' + d.pending : ''}</div>)}</div>
+    {err && <div className="glass card" style={{ color: 'var(--bad)' }}>{err}</div>}
+    {!d ? <Loader /> : !d.rows.length ? <div className="glass card muted">Nothing here.</div> :
+      <div className="tablewrap"><table style={{ fontSize: 12.5 }}>
+        <thead><tr><th>Customer</th><th>Address</th><th>From</th><th>Current pin</th><th>New pin</th><th>Gap</th><th>By</th><th></th></tr></thead>
+        <tbody>{d.rows.map(r => <tr key={r.id}>
+          <td><b>{r.customer || '—'}</b><div className="muted" style={{ fontSize: 11 }}>{r.account} · {r.bank} {r.product}</div></td>
+          <td style={{ maxWidth: 260 }}><b>#{r.slot}</b> {r.address || '—'} {r.pincode ? '(' + r.pincode + ')' : ''}</td>
+          <td>{r.source === 'visit' ? '🚶 Doorstep visit' : '🗺️ Google Maps'}{r.label && <div className="muted" style={{ fontSize: 11 }}>{r.label}</div>}</td>
+          <td>{r.old_lat != null ? <a href={mapL(r.old_lat, r.old_lng)} target="_blank" rel="noreferrer">📍 open</a> : '—'}<div className="muted" style={{ fontSize: 11 }}>{r.old_label || ''}</div></td>
+          <td><a href={mapL(r.lat, r.lng)} target="_blank" rel="noreferrer">📍 open</a></td>
+          <td>{r.distance_m != null ? (r.distance_m >= 1000 ? (r.distance_m / 1000).toFixed(1) + ' km' : r.distance_m + ' m') : '—'}</td>
+          <td>{r.by}<div className="muted" style={{ fontSize: 11 }}>{fmtDT(r.at)}</div></td>
+          <td style={{ whiteSpace: 'nowrap' }}>{r.status === 'pending' ? <>
+            <button className="btn gold sm" onClick={() => decide(r, true)}>✓ Approve</button>{' '}
+            <button className="btn ghost sm" onClick={() => decide(r, false)}>✕ Reject</button></>
+            : <span className="muted">{r.status} {r.decided_by ? 'by ' + r.decided_by : ''}{r.note ? ' · ' + r.note : ''}</span>}</td>
+        </tr>)}</tbody></table></div>}
+  </div>;
+}
 function FieldAlertsView({ user, onBack }) {
+  const [pinsMode, setPinsMode] = useState(false);
+  if (pinsMode) return <PinApprovalsView onBack={() => setPinsMode(false)} />;
+  return <FieldAlertsInner user={user} onBack={onBack} onPins={() => setPinsMode(true)} />;
+}
+function FieldAlertsInner({ user, onBack, onPins }) {
   const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
   const [f, setF] = useState({ day_from: today, day_to: today, kind: '', status: '' });
   const [d, setD] = useState(null); const [err, setErr] = useState('');
@@ -12346,6 +12517,7 @@ function FieldAlertsView({ user, onBack }) {
     <div className="section-h"><h2 style={{ margin: 0 }}>⏰ Field discipline alerts</h2>
       <div style={{ display: 'flex', gap: 8 }}>
         {onBack && <button className="btn sm" onClick={onBack}>← Feedback alerts</button>}
+        {onPins && <button className="btn sm" onClick={onPins} title="Approve FOS corrections to wrong map pins">📍 Pin approvals</button>}
         <button className="btn gold sm" disabled={!d || !d.rows.length} onClick={() => download('/api/field-alerts/export.xlsx?' + qs(), 'Field_alerts_' + f.day_from + '.xlsx').catch(e => toast(e.message, 'err'))}>⬇ Download (Excel)</button></div></div>
     <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>FOS who had <b>not checked in by 8:00 AM</b>, or logged <b>no visit for 60+ minutes</b> between 8:00 AM and 7:00 PM. Their phone rings every 15 min until it's fixed. Sundays and approved leave are skipped. Refreshes every minute.</p>
     <div className="toolbar" style={{ gap: 8, flexWrap: 'wrap' }}>
@@ -12412,7 +12584,7 @@ function TLFeedbackAlertsView({ user, leadId, onField }) {
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
       {[['all', '📋 All', C.all], ['fos', '🚶 FOS visit remarks', C.fos], ['tc', '📞 Caller (TC) remarks', C.tc]].map(([k, l, n]) =>
         <div key={k} className={cx('chip', tab === k && 'on')} onClick={() => setTab(k)}>{l} {n != null && <b style={{ marginLeft: 4 }}>{n}</b>}</div>)}
-      {onField && !leadId && <div className="chip" onClick={onField} title="FOS not checked in by 8:00 / no visit for 60+ min">⏰ Field discipline</div>}
+      {onField && !leadId && <div className="chip" onClick={onField} title="FOS not checked in by 8:00 / no visit for 60+ min — and 📍 pin approvals">⏰ Field discipline · 📍 Pins</div>}
       <span style={{ flex: 1 }} />
       {C.high > 0 && <span className="pill" style={{ background: 'rgba(220,38,38,.12)', color: '#b91c1c', fontWeight: 700 }}>{C.high} high severity</span>}
       {C.open > 0 && <span className="pill">{C.open} open</span>}
@@ -14608,6 +14780,7 @@ function Shell({ user, config, onLogout, installEvt, onInstall, canSwitchView, o
       case 'tlalerts': return <TLAlertsView user={user} />;
       case 'perms': return <PermissionsView user={user} />;
       case 'fieldalerts': return <FieldAlertsView user={user} />;
+      case 'routeplans': return <RoutePlansView user={user} />;
       case 'attendance': return <AttendanceView user={user} />;
       case 'todo': return <TodoView user={user} />;
       case 'rtsb': return <RTSBView user={user} />;

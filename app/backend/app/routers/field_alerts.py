@@ -204,7 +204,17 @@ def my_status(db: Session = Depends(get_db), user: models.User = Depends(get_cur
         return {"applies": False, "alarm": None}
     now = _now()
     att, leave, lv = _context(db, now.date(), [user.id])
-    return {"applies": True, **_evaluate(user, now, att, leave, lv)}
+    out = {"applies": True, **_evaluate(user, now, att, leave, lv)}
+    if out.get("alarm") and out["alarm"]["kind"] == "idle":      # 🗺️ name the next stop of today's plan
+        try:
+            from .. import route_plan as _rp
+            nxt = _rp.plan_out(db, user, now.date())["next"]
+            if nxt:
+                out["alarm"]["body"] += f" Next: #{nxt['seq']} {nxt['customer'] or 'case'}" + \
+                                        (f", {nxt['leg_km']} km" if nxt.get("leg_km") else "") + "."
+        except Exception:
+            pass
+    return out
 
 
 def _visible_fos(db: Session, user: models.User):

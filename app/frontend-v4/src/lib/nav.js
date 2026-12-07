@@ -9,7 +9,7 @@ import {
   LayoutDashboard, FolderKanban, Table2, Handshake, Flag, Scale, MapPinned, History, ScrollText, Archive,
   Users, UserCog, FileEdit, LineChart, Landmark, Palmtree, MessageSquare, Smartphone, Sparkles, Lock,
   Trophy, Phone, Clock, IdCard, Wallet, LifeBuoy, Plug, Receipt, Briefcase, ListTodo, Target, MonitorDot,
-  Puzzle, Settings2, Headset, Users2, Circle, Eye, Siren, KeyRound, AlarmClock,
+  Puzzle, Settings2, Headset, Users2, Circle, Eye, Siren, KeyRound, AlarmClock, Route,
 } from 'lucide-react';
 
 export const ICONS = {
@@ -18,13 +18,13 @@ export const ICONS = {
   archive: Archive, staff: Users, manpower: UserCog, preqs: FileEdit, mis: LineChart, feedback: Landmark,
   leave: Palmtree, templates: MessageSquare, devices: Smartphone, ai: Sparkles, security: Lock,
   myperf: Trophy, jointcases: Users2, queue: Phone, tldash: Users, followdash: Eye, portfolios: Briefcase, profile: IdCard,
-  payroll: Wallet, payouts: Wallet, payslips: Receipt, tlalerts: Siren, perms: KeyRound, fieldalerts: AlarmClock, connections: Plug, help: LifeBuoy, support: Headset,
+  payroll: Wallet, payouts: Wallet, payslips: Receipt, tlalerts: Siren, perms: KeyRound, fieldalerts: AlarmClock, routeplans: Route, connections: Plug, help: LifeBuoy, support: Headset,
   attendance: Clock, todo: ListTodo, rtsb: Target, monitor: MonitorDot, addons: Puzzle, services: Settings2,
 };
 
 export const LABELS = {
   attendance: 'Attendance', todo: 'My Work Queue', rtsb: 'RTSB', monitor: 'Live Monitor', addons: 'Add-ons',
-  services: 'Services', tlalerts: 'Feedback Alerts', perms: 'Permissions', fieldalerts: 'Field Alerts', help: 'Help & Support', support: 'Support Inbox', profile: 'My E-ID',
+  services: 'Services', tlalerts: 'Feedback Alerts', perms: 'Permissions', fieldalerts: 'Field Alerts', routeplans: 'Route Plans', help: 'Help & Support', support: 'Support Inbox', profile: 'My E-ID',
 };
 
 // Static fallback (mirrors classic NAV) — replaced by the live menu as soon as the runtime is up.

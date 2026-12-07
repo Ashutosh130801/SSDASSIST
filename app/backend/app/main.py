@@ -20,7 +20,7 @@ from .routers import (auth, users, cases, imports, visits, calls, tracking, anal
                       team, mis, feedback, reminders, audit_log, archive, catalog, manpower,
                       notifications, dpr, support, attendance, collab, integrations, payouts, payroll_extra, payroll, services_api,
                       compliance, paylinks, outreach, settlements, smart, notices, insights, billing, skiptrace, open_api,
-                      fos_reports, team_follow, case_query, tl_alerts, perms_api, work_log, field_alerts)
+                      fos_reports, team_follow, case_query, tl_alerts, perms_api, work_log, field_alerts, pins_api, route_plans)
 
 settings = get_settings()
 
@@ -32,6 +32,7 @@ def _ensure_columns():
     created, so existing SQLite/Postgres databases keep working without a reset."""
     wanted = {
         "cases": {
+            "phone_geo_at": "TIMESTAMP",
             "address2": "TEXT",
             "address3": "TEXT",
             "pincode2": "VARCHAR(10)",
@@ -99,7 +100,14 @@ def _ensure_columns():
             "vehicle_num": "VARCHAR(40)",
             "old_new": "VARCHAR(10)",
         },
+        "route_plan_stops": {
+            "pinned_pos": "INTEGER",
+        },
         "users": {
+            "home_lat": "DOUBLE PRECISION",
+            "home_lng": "DOUBLE PRECISION",
+            "home_label": "VARCHAR(120)",
+            "plan_size": "INTEGER",
             "extra_perms": "JSON",
             "employment_type": "VARCHAR(30)",
             "joining_date": "DATE",
@@ -806,7 +814,7 @@ for r in (auth, users, cases, imports, visits, calls, tracking, analytics, ai, d
           reminders, audit_log, archive, catalog, manpower, notifications, dpr, support,
           attendance, collab, integrations, payouts, payroll_extra, payroll, services_api,
           compliance, paylinks, outreach, settlements, smart, notices, insights, billing, skiptrace, open_api,
-          fos_reports, team_follow, case_query, tl_alerts, perms_api, work_log, field_alerts):
+          fos_reports, team_follow, case_query, tl_alerts, perms_api, work_log, field_alerts, pins_api, route_plans):
     app.include_router(r.router)
 app.include_router(paylinks.public)          # /pay/<token> customer page (gated by the Payments add-on)
 app.include_router(open_api.admin_router)    # /api/apikeys
@@ -870,6 +878,11 @@ async def _attendance_sweeper():
                 try:
                     from .routers import field_alerts as _fa
                     _fa.sweep(db)                 # ⏰ FOS not checked in by 8:00 / idle 60 min
+                except Exception:
+                    db.rollback()
+                try:
+                    from . import route_plan as _rp
+                    _rp.auto_plan_all(db)         # 🗺️ 08:00 auto-plan for FOS who made none
                 except Exception:
                     db.rollback()
                 finally:
