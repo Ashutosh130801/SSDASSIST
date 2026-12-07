@@ -19,6 +19,22 @@ def _s(v: Any) -> Optional[str]:
     return s[:2000]
 
 
+def pack_branches(names) -> str | None:
+    """{'Kadapa', 'TIRUPATI'} → '|KADAPA|TIRUPATI|' (upper-case, sorted) — or None when empty."""
+    clean = sorted({str(n).strip().upper() for n in (names or []) if n and str(n).strip()})
+    return ("|" + "|".join(clean) + "|") if clean else None
+
+
+def branches_of_cases(db: Session, case_ids) -> str | None:
+    ids = [i for i in {int(x) for x in (case_ids or []) if x}]
+    if not ids:
+        return None
+    names = set()
+    for k in range(0, len(ids), 900):
+        names |= {b for (b,) in db.query(models.Case.branch).filter(models.Case.id.in_(ids[k:k + 900])).distinct()}
+    return pack_branches(names)
+
+
 def record(db: Session, actor: Optional[models.User], action: str,
            case: Optional[models.Case] = None, *,
            field: str | None = None, old: Any = None, new: Any = None,
@@ -34,6 +50,7 @@ def record(db: Session, actor: Optional[models.User], action: str,
         case_id=getattr(case, "id", None),
         target_user_id=target_user_id,
         branch=getattr(case, "branch", None),
+        branches=pack_branches([getattr(case, "branch", None)]),
         bank=getattr(case, "bank", None),
         product=getattr(case, "product", None),
         field=field,
@@ -90,4 +107,5 @@ class Batch:
             row.bank, row.product = next(iter(ports))
         if len(branches) == 1:
             row.branch = next(iter(branches))
+        row.branches = pack_branches(branches)
         return row

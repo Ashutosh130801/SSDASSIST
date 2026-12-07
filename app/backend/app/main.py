@@ -189,6 +189,9 @@ def _ensure_columns():
             "period": "VARCHAR(7)",
             "branch": "VARCHAR(60)",
         },
+        "audit_logs": {
+            "branches": "TEXT",
+        },
         "leaves": {
             "half_day": "BOOLEAN DEFAULT FALSE",
             "decision_note": "TEXT",
@@ -289,6 +292,7 @@ def _group_old_bulk_audit():
                                  bank=next(iter(ports))[0] if len(ports) == 1 else None,
                                  product=next(iter(ports))[1] if len(ports) == 1 else None,
                                  branch=next(iter(branches)) if len(branches) == 1 else None,
+                                 branches=__import__('app.audit', fromlist=['x']).pack_branches(branches),
                                  detail=f"{label}: {len({r.case_id for r in g})} cases — {g[0].detail or ''}"[:500],
                                  meta={"bulk": True, "kind": kind, "label": label, "cases": len({r.case_id for r in g}),
                                        "changes": len(g), "grouped_later": True, "items": items})
@@ -308,6 +312,40 @@ def _group_old_bulk_audit():
 
 
 _group_old_bulk_audit()
+
+
+def _backfill_audit_branches():
+    """Older summary entries (DPR uploads, bulk actions, imports) were saved without the locations
+    they touched, so the Audit Log's Branch filter hid them. Fill `branches` once from their cases."""
+    from . import models as _m, audit as _au
+    from .database import SessionLocal
+    db = SessionLocal()
+    try:
+        rows = db.query(_m.AuditLog).filter(_m.AuditLog.branches.is_(None),
+                                            _m.AuditLog.entity_type.in_(("import", "batch"))).limit(5000).all()
+        n = 0
+        for r in rows:
+            m = r.meta or {}
+            ids = [c.get("case_id") for c in (m.get("changes") or m.get("items") or []) if isinstance(c, dict)]
+            if not ids and m.get("batch_id"):
+                ids = [i for (i,) in db.query(_m.Case.id).filter(_m.Case.import_batch_id == m["batch_id"]).all()] \
+                    if hasattr(_m.Case, "import_batch_id") else []
+            r.branches = _au.branches_of_cases(db, ids) or (_au.pack_branches([r.branch]) if r.branch else "|")
+            n += 1
+        # plain per-case rows: copy their single branch across (cheap, one UPDATE)
+        db.query(_m.AuditLog).filter(_m.AuditLog.branches.is_(None), _m.AuditLog.branch.isnot(None)) \
+            .update({_m.AuditLog.branches: "|" + _m.AuditLog.branch + "|"}, synchronize_session=False)
+        db.commit()
+        if n:
+            print(f"[SSD] audit: filled locations for {n} summary entries", flush=True)
+    except Exception as exc:
+        db.rollback()
+        print(f"[SSD] audit branch backfill skipped: {exc!r}", flush=True)
+    finally:
+        db.close()
+
+
+_backfill_audit_branches()
 
 
 def _recompute_pay_status():

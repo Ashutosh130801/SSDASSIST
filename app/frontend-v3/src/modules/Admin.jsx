@@ -139,10 +139,16 @@ export function AuditLog() {
   const { data, loading, reload } = useLoad(() => api('/api/audit' + qs({ ...f, q: qd, limit: PAGE, offset: page * PAGE })).catch(() => ({ items: [], total: 0 })),
     [f.role, f.emp, f.action, f.branch, f.bank, f.product, f.days, qd, page]);
   useLive(reload);
-  const set = (k, v) => { setPage(0); setF(p => ({ ...p, [k]: v })); };
+  // Bank → product → location cascade (like MIS): picking a bank narrows products, a product narrows locations.
+  const set = (k, v) => { setPage(0); setF(p => ({ ...p, [k]: v, ...(k === 'bank' ? { product: '', branch: '' } : k === 'product' ? { branch: '' } : {}) })); };
   const active = Object.values(f).filter(Boolean).length;
   const items = (data && data.items) || [];
   const o = opts || {};
+  const combos = o.combos || [];
+  const uniq = (xs) => [...new Set(xs.filter(Boolean))].sort();
+  const cBanks = combos.length ? uniq(combos.map(c => c.bank)) : o.banks;
+  const cProducts = combos.length ? uniq(combos.filter(c => !f.bank || c.bank === f.bank).map(c => c.product)) : o.products;
+  const cBranches = combos.length ? uniq(combos.filter(c => (!f.bank || c.bank === f.bank) && (!f.product || c.product === f.product)).map(c => c.branch)) : o.branches;
   const sel = (k, label, list, map = (x) => [x, x]) => <select className="select" value={f[k]} onChange={e => set(k, e.target.value)}>
     <option value="">{label}</option>{(list || []).map(x => { const [v, l] = map(x); return <option key={v} value={v}>{l}</option>; })}</select>;
   return (
@@ -155,9 +161,9 @@ export function AuditLog() {
         {sel('role', 'All roles', o.roles)}
         {sel('emp', 'All employees', o.employees, e => [e.id, `${e.name} (${e.role})`])}
         {sel('action', 'All actions', o.actions)}
-        {user && user.role !== 'manager' && sel('branch', 'All branches', o.branches)}
-        {sel('bank', 'All banks', o.banks)}
-        {sel('product', 'All products', o.products)}
+        {sel('bank', 'All banks', cBanks)}
+        {sel('product', f.bank ? 'All ' + f.bank + ' products' : 'All products', cProducts)}
+        {user && user.role !== 'manager' && sel('branch', f.product ? 'All locations · ' + f.product : f.bank ? 'All locations · ' + f.bank : 'All locations', cBranches)}
         <select className="select" value={f.days} onChange={e => set('days', e.target.value)}><option value="">Any time</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
         {active > 0 && <button className="btn sm ghost" onClick={() => { setPage(0); setF(BLANK); }}><X />Clear ({active})</button>}
       </div></div>

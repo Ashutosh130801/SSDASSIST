@@ -6,7 +6,7 @@ Managers see only their own branch; admin & head office see everything."""
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import or_
+from sqlalchemy import or_, func
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -22,7 +22,8 @@ def _scope(q, viewer: models.User, db: Session = None):
     """Managers see only their branch. Team leads see only their team's activity —
     actions done BY their team members or ON cases that carry the lead's name."""
     if viewer.role == "manager" and viewer.branch:
-        q = q.filter(models.AuditLog.branch == viewer.branch)
+        q = q.filter(or_(models.AuditLog.branch == viewer.branch,
+                         func.upper(models.AuditLog.branches).like(f"%|{viewer.branch.strip().upper()}|%")))
     elif viewer.role == "teamlead" and db is not None:
         # • anything done ON a case carrying this lead's name (by anyone)
         # • their members' / own NON-case actions (login, check-in, leave…)
@@ -111,7 +112,17 @@ def audit_filters(db: Session = Depends(get_db),
             seen.add(aid)
             employees.append({"id": aid, "name": name, "role": role})
     employees.sort(key=lambda e: (e["name"] or "").lower())
-    return {"branches": branches, "banks": banks, "products": products,
+    # bank → product → location combinations (like MIS), so the dropdowns can cascade
+    combos = sorted({(b or "", p or "", br or "") for b, p, br in
+                     q.with_entities(models.AuditLog.bank, models.AuditLog.product, models.AuditLog.branch).distinct() if b},
+                    key=lambda x: x)
+    for b, p, brs in q.with_entities(models.AuditLog.bank, models.AuditLog.product, models.AuditLog.branches) \
+            .filter(models.AuditLog.branches.like("%|%|%|%")).distinct():          # multi-location summaries
+        for br in (brs or "").strip("|").split("|"):
+            if b and br:
+                combos.append((b, p or "", br))
+    combos = [{"bank": b, "product": p, "branch": br} for b, p, br in sorted(set(combos))]
+    return {"combos": combos, "branches": branches, "banks": banks, "products": products,
             "actions": actions, "roles": roles, "employees": employees}
 
 
@@ -134,8 +145,10 @@ def audit_list(
 ):
     """Filtered, paginated activity feed — newest first."""
     query = _scope(db.query(models.AuditLog), viewer, db)
-    if branch:
-        query = query.filter(models.AuditLog.branch == branch)
+    if branch:                                   # the entry's own location OR any location a summary covered
+        b = branch.strip()
+        query = query.filter(or_(models.AuditLog.branch == b,
+                                 func.upper(models.AuditLog.branches).like(f"%|{b.upper()}|%")))
     if role:
         query = query.filter(models.AuditLog.actor_role == role)
     if emp:

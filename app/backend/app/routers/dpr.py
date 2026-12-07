@@ -675,6 +675,9 @@ async def dpr_commit(file: UploadFile = File(...), default_bank: str = Form(...)
                        "field_updates": fields_n, "collected": float(collected_total),
                        "changes": changes, "not_paid": not_paid[:2000]})
     summary.bank, summary.product = default_bank, product
+    summary.branches = audit.branches_of_cases(db, [c.get("case_id") for c in changes])   # every location it touched
+    if summary.branches and summary.branches.count("|") == 2:                           # just one location
+        summary.branch = summary.branches.strip("|")
     if user.role == "manager":
         summary.branch = user.branch            # managers see their own uploads in their branch view
     db.commit()

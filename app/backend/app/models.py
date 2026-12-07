@@ -595,6 +595,9 @@ class AuditLog(Base):
     branch = Column(String(80), index=True)
     bank = Column(String(40), index=True)
     product = Column(String(80), index=True)
+    # Every location an entry covers, as '|KADAPA|TIRUPATI|' — for summaries (DPR upload, bulk actions,
+    # imports) that span several branches, so the Branch filter still finds them.
+    branches = Column(Text, nullable=True)
 
     field = Column(String(60))                     # which field/cell changed (for edits)
     old_value = Column(Text)

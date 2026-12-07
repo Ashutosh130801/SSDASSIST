@@ -1272,11 +1272,23 @@ async def commit(file: UploadFile = File(...), default_bank: str | None = Form(N
 
     batch.rows_imported = imported
     batch.rows_skipped = skipped
-    audit.record(db, admin, "import", None, entity_type="import",
+    _imp = audit.record(db, admin, "import", None, entity_type="import",
                  new=str(imported), detail=f"Imported {imported} cases from {file.filename}"
                  + (f" ({default_bank})" if default_bank else ""),
                  meta={"batch_id": batch.id, "bank": default_bank, "sheet": sheet,
                        "rows_total": len(records), "skipped": skipped})
+    db.flush()
+    try:                                  # bank / product / locations of the uploaded cases → Audit Log filters
+        _pp = db.query(models.Case.bank, models.Case.product).filter(models.Case.import_batch_id == batch.id).distinct().all()
+        if len(_pp) == 1:
+            _imp.bank, _imp.product = _pp[0]
+        elif default_bank:
+            _imp.bank = default_bank
+        _imp.branches = audit.branches_of_cases(db, [i for (i,) in db.query(models.Case.id).filter(models.Case.import_batch_id == batch.id)])
+        if _imp.branches and _imp.branches.count("|") == 2:
+            _imp.branch = _imp.branches.strip("|")
+    except Exception:
+        pass
     db.commit()
 
     # Allocation is EMPLOYEE-ID ONLY (from the sheet's CALLER/FOS ID columns, done above).

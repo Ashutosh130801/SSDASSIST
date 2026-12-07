@@ -6908,8 +6908,14 @@ function AuditLogView({ user }) {
   }, [f, page]);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
   useDataChanged(load);
-  const set = (k, v) => { setPage(0); setF(p => ({ ...p, [k]: v })); };
+  // Bank → product → location cascade (like MIS)
+  const set = (k, v) => { setPage(0); setF(p => ({ ...p, [k]: v, ...(k === 'bank' ? { product: '', branch: '' } : k === 'product' ? { branch: '' } : {}) })); };
   const reset = () => { setPage(0); setF({ role: '', emp: '', action: '', branch: '', bank: '', product: '', days: '', q: '' }); };
+  const combos = opts.combos || [];
+  const uniq = (xs) => Array.from(new Set(xs.filter(Boolean))).sort();
+  const cBanks = combos.length ? uniq(combos.map(c => c.bank)) : opts.banks;
+  const cProducts = combos.length ? uniq(combos.filter(c => !f.bank || c.bank === f.bank).map(c => c.product)) : opts.products;
+  const cBranches = combos.length ? uniq(combos.filter(c => (!f.bank || c.bank === f.bank) && (!f.product || c.product === f.product)).map(c => c.branch)) : opts.branches;
   const active = Object.values(f).filter(Boolean).length;
   const sel = { minWidth: 120, maxWidth: 190, height: 34, padding: '0 8px', fontSize: 13 };
   const when = (t) => fmtDT(t);
@@ -6928,12 +6934,12 @@ function AuditLogView({ user }) {
             <option value="">All employees</option>{opts.employees.map(e => <option key={e.id} value={e.id}>{e.name} ({e.role})</option>)}</select>
           <select className="input" style={sel} value={f.action} onChange={e => set('action', e.target.value)}>
             <option value="">All actions</option>{opts.actions.map(a => <option key={a} value={a}>{a}</option>)}</select>
-          {user.role !== 'manager' && <select className="input" style={sel} value={f.branch} onChange={e => set('branch', e.target.value)}>
-            <option value="">All branches</option>{opts.branches.map(b => <option key={b} value={b}>{b}</option>)}</select>}
           <select className="input" style={sel} value={f.bank} onChange={e => set('bank', e.target.value)}>
-            <option value="">All banks</option>{opts.banks.map(b => <option key={b} value={b}>{b}</option>)}</select>
+            <option value="">All banks</option>{cBanks.map(b => <option key={b} value={b}>{b}</option>)}</select>
           <select className="input" style={sel} value={f.product} onChange={e => set('product', e.target.value)}>
-            <option value="">All products</option>{opts.products.map(p => <option key={p} value={p}>{p}</option>)}</select>
+            <option value="">{f.bank ? 'All ' + f.bank + ' products' : 'All products'}</option>{cProducts.map(p => <option key={p} value={p}>{p}</option>)}</select>
+          {user.role !== 'manager' && <select className="input" style={sel} value={f.branch} onChange={e => set('branch', e.target.value)}>
+            <option value="">{f.product ? 'All locations · ' + f.product : f.bank ? 'All locations · ' + f.bank : 'All locations'}</option>{cBranches.map(b => <option key={b} value={b}>{b}</option>)}</select>}
           <select className="input" style={sel} value={f.days} onChange={e => set('days', e.target.value)}>
             <option value="">Any time</option><option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select>
           {active > 0 && <button className="btn ghost" onClick={reset}>Clear ({active})</button>}
