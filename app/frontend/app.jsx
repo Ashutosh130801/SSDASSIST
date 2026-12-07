@@ -2391,7 +2391,26 @@ function CasesView({ user }) {
     const r = await api('/api/cases/allocate', { method: 'POST', body: { only_unallocated: true } });
     toast(`Allocated ${r.fos_allocated} to FOs, ${r.caller_allocated} to callers.`); load();
   } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); } };
-  const exportXlsx = () => download('/api/import/export', 'Recovery_Tracker.xlsx');
+  // Export exactly what the list shows (month + portfolio + every filter), full case details.
+  const exportXlsx = async () => {
+    const p = new URLSearchParams();
+    if (bank) p.set('bank', bank); if (product) p.set('product', product); if (segment) p.set('segment', segment);
+    if (branchF) p.set('branch', branchF);
+    if (paid) p.set('paid_status', paid); if (q) p.set('search', q);
+    if (openState) p.set('closed', openState === 'closed' ? 'true' : 'false');
+    if (cyc) p.set('cyc', cyc);
+    if (cardPeriod) p.set('period', cardPeriod); else if (monthB) p.set('month_bucket', monthB);
+    if (area) p.set('area', area);
+    if (cyclesSel.length) p.set('cycles', cyclesSel.join(','));
+    if (fosSel.length) p.set('fos_ids', fosSel.join(','));
+    if (callerSel.length) p.set('caller_ids', callerSel.join(','));
+    if (vehType) p.set('vehicle_type', vehType);
+    if (brandF) p.set('brand', brandF);
+    if (oldNew) p.set('old_new', oldNew);
+    toast('Preparing the Excel of these cases — large lists can take a minute…');
+    try { await download('/api/import/export?' + p.toString(), 'Accounts_' + ([bank, product].filter(Boolean).join('_') || (monthB || 'all')) + '.xlsx'); }
+    catch (e) { toast(e.message || 'Export failed', 'err'); }
+  };
   const geocode = async () => { setBusy(true); try {
     let total = 0, rounds = 0;
     while (rounds < 60) { rounds++;
@@ -2467,7 +2486,7 @@ function CasesView({ user }) {
           <button className="btn" onClick={allocate} disabled={busy}>⚡ Auto-allocate</button>
           <button className="btn" onClick={geocode} disabled={busy} title="Fill map coordinates from addresses">📍 Geocode</button>
           <button className="btn" onClick={() => setCampaign(true)} disabled={!cases || !cases.length}>💬 Campaign</button>
-          <button className="btn gold" onClick={exportXlsx}>⬇ Export Excel</button>
+          <button className="btn gold" onClick={exportXlsx} title="Excel of the cases in the list below — same month, portfolio and filters">⬇ Export Excel</button>
           <button className="btn" style={{ borderColor: 'var(--bad)', color: 'var(--bad)' }} onClick={() => { setResetTxt(''); setResetOpen(true); }} disabled={busy}
             title="Delete all cases so you can upload a fresh loading file">🗑 Reset all</button>
         </>}

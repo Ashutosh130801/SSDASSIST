@@ -164,7 +164,10 @@ export default function Accounts() {
           <button className="btn sm" disabled={busy} onClick={allocate}><Zap />Auto-allocate</button>
           <button className="btn sm" disabled={busy} onClick={geocode}><MapPin />Geocode</button>
           <button className="btn sm" disabled={!cases || !cases.length} onClick={() => ui.modal('CampaignModal', { cases: cases || [] })}><Megaphone />Campaign</button>
-          <button className="btn sm" onClick={() => download('/api/import/export', 'Recovery_Tracker.xlsx')}><Download />Export Excel</button>
+          <button className="btn sm" title="Excel of the cases in the list — same month, portfolio and filters" onClick={async () => {
+            toast('Preparing the Excel of these cases — large lists can take a minute…');
+            try { await download('/api/import/export?' + listQ, 'Accounts_' + ([bank, product].filter(Boolean).join('_') || (mb || 'all')) + '.xlsx'); }
+            catch (e) { toast(e.message || 'Export failed', 'err'); } }}><Download />Export Excel</button>
           <button className="btn sm ghost danger" disabled={busy} onClick={() => { setResetTxt(''); setResetOpen(true); }}><Trash2 />Reset all</button>
         </div>}
       </div>

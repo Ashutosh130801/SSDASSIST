@@ -1,5 +1,7 @@
 import os
 
+from .xlsx_safe import install as _xlsx_safe
+_xlsx_safe()      # Excel exports never fail on stray control characters in bank data
 from fastapi import FastAPI, Depends
 from sqlalchemy.orm import Session
 from fastapi.middleware.cors import CORSMiddleware

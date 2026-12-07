@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, UploadFile, File, Form, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, and_
-from datetime import datetime, date, timezone
+from datetime import datetime, date, timezone, timedelta
 import io
 
 from .. import models
@@ -1405,13 +1405,36 @@ def delete_batch(batch_id: int, db: Session = Depends(get_db),
 
 
 @router.get("/export")
-def export(db: Session = Depends(get_db), admin: models.User = Depends(require_roles("admin", "backend", "headoffice"))):
-    data = export_cases(db)
+def export(bank: str | None = None, product: str | None = None, segment: str | None = None, branch: str | None = None,
+           paid_status: str | None = None, search: str | None = None, period: str | None = None,
+           month_bucket: str | None = None, closed: bool | None = None, cyc: int | None = None, area: str | None = None,
+           cycles: str | None = None, fos_ids: str | None = None, caller_ids: str | None = None,
+           vehicle_type: str | None = None, brand: str | None = None, old_new: str | None = None,
+           db: Session = Depends(get_db), admin: models.User = Depends(require_roles("admin", "backend", "headoffice"))):
+    """Accounts → Export Excel: exactly the cases the list is showing (same month / portfolio / filters),
+    with full details, in the standard portfolio-export layout. Used to export EVERY case of EVERY
+    month in one go with a slow per-case query, which timed out on large data."""
+    from .cases import list_cases
+    from .. import portfolio_export as _pe
+    rows = list_cases(db=db, user=admin, bank=bank, product=product, segment=segment, branch=branch, status=None,
+                      paid_status=paid_status, search=search, period=period, month_bucket=month_bucket, area=area,
+                      vehicle_type=vehicle_type, brand=brand, old_new=old_new, closed=closed, closing_type=None, cyc=cyc,
+                      caller_id=None, fos_id=None, team_lead=None, cycles=cycles, fos_ids=fos_ids, caller_ids=caller_ids,
+                      with_notes=False, review_color=None, flagged_review=None, limit=1_000_000, offset=0)
+    if not rows:
+        raise HTTPException(status_code=404, detail="No cases to export for these filters")
+    rows = sorted(rows, key=lambda c: (c.bank or "", c.product or "", c.branch or "", c.customer_name or "", c.id))
+    what = " · ".join(x for x in [bank, product, branch, period or (month_bucket or "all months")] if x)
+    now = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%d-%b-%Y %H:%M")
+    data = _pe.build(db, rows, f"Accounts export · {what}",
+                     f"{len(rows)} cases   ·   generated {now} by {admin.name}")
     audit.record(db, admin, "download", None, entity_type="download",
-                 detail="Downloaded full recovery tracker export (Excel)")
+                 detail=f"Accounts Excel export — {what} ({len(rows)} cases)")
     db.commit()
+    import re as _re
+    fname = _re.sub(r"[^A-Za-z0-9._-]+", "_", f"Accounts_{what}.xlsx").strip("_")
     return StreamingResponse(
         io.BytesIO(data),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": "attachment; filename=SSD_Recovery_Tracker.xlsx"},
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
     )

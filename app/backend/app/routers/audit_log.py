@@ -93,6 +93,12 @@ def _trim_for(db, viewer, meta, own: set | None = None):
     return m
 
 
+def _ascii_name(name: str) -> str:
+    """Download file names must be plain ASCII in the HTTP header (₹, accents, quotes break it)."""
+    import re as _re
+    return _re.sub(r"[^A-Za-z0-9._-]+", "_", name or "export.xlsx").strip("_") or "export.xlsx"
+
+
 @router.get("/filters")
 def audit_filters(db: Session = Depends(get_db),
                   viewer: models.User = Depends(require_roles(*VIEW_ROLES))):
@@ -277,7 +283,7 @@ def audit_dpr_xlsx(entry_id: int, db: Session = Depends(get_db),
     db.commit()
     name = f"DPR_{m.get('bank') or ''}_{m.get('product') or ''}_{r.at:%Y%m%d_%H%M}.xlsx".replace(" ", "_").replace("/", "-")
     return StreamingResponse(io.BytesIO(data), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+                             headers={"Content-Disposition": f'attachment; filename="{_ascii_name(name)}"'})
 
 
 @router.get("/{entry_id}/items.xlsx")
@@ -302,4 +308,4 @@ def audit_items_xlsx(entry_id: int, db: Session = Depends(get_db),
     db.commit()
     name = f"{(m.get('kind') or 'bulk')}_{r.at:%Y%m%d_%H%M}.xlsx"
     return StreamingResponse(io.BytesIO(data), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+                             headers={"Content-Disposition": f'attachment; filename="{_ascii_name(name)}"'})

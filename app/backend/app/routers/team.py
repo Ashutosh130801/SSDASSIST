@@ -36,7 +36,7 @@ def _teamlead_member_ids(db: Session, lead: models.User, period: str | None = No
     only the team working that month (so a past-month-only member doesn't linger)."""
     from .cases import teamlead_case_filter
     q = db.query(models.Case.assigned_fos_id, models.Case.assigned_caller_id).filter(
-        teamlead_case_filter(lead))
+        teamlead_case_filter(lead), models.Case.removed.isnot(True))
     if period:
         q = q.filter(models.Case.period == period)
     rows = q.all()
@@ -574,8 +574,10 @@ def my_team(db: Session = Depends(get_db),
             lead: models.User = Depends(require_roles("teamlead"))):
     """Roster of the FOS/callers reporting to the current team lead, with quick per-member
     stats and phone — powers the member cards (with call button) on the TL dashboard.
-    Derived per-case: the staff assigned to cases whose team_lead names this lead."""
-    member_ids = _teamlead_member_ids(db, lead)
+    Derived per-case: the staff assigned to cases whose team_lead names this lead — in the
+    current month (falls back to all months if the lead has no cases this month yet)."""
+    from .cases import _current_period
+    member_ids = _teamlead_member_ids(db, lead, period=_current_period()) or _teamlead_member_ids(db, lead)
     members = []
     if member_ids:
         members = db.query(models.User).filter(models.User.id.in_(member_ids),
@@ -624,7 +626,9 @@ def _overview_payload(db: Session, lead: models.User, month_bucket: str | None =
     if portfolio:
         member_ids = list({i for c in cases for i in (c.assigned_fos_id, c.assigned_caller_id) if i})
     else:
-        member_ids = _teamlead_member_ids(db, lead)
+        # Only the people on this lead's cases IN THE CHOSEN MONTH (period=None → 'all' = lifetime),
+        # so someone who moved to another lead (or left the portfolio) last month doesn't linger.
+        member_ids = _teamlead_member_ids(db, lead, period=period)
     members = []
     if member_ids:
         members = db.query(models.User).filter(models.User.id.in_(member_ids),
