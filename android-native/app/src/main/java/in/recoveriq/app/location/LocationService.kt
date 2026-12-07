@@ -112,6 +112,15 @@ class LocationService : Service() {
         repo = Repository(applicationContext)
         queue = PingQueue(applicationContext)
         createChannel()
+        // ⏰ While on duty: ask the server every 5 min whether to ring (no visit in the last hour,
+        // or still not checked in). The server decides; this only rings and repeats every 15 min.
+        scope.launch {
+            kotlinx.coroutines.delay(60_000L)
+            while (!stopping) {
+                runCatching { FieldAlarm.check(applicationContext) }
+                kotlinx.coroutines.delay(5 * 60_000L)
+            }
+        }
         // Stop tracking the moment the session ends (logout OR a 401 token-expiry, which the
         // network interceptor broadcasts). Without this the GPS + 20s pings keep running with a
         // dead token — wasting the officer's battery and spamming 401s. When logged out, nothing

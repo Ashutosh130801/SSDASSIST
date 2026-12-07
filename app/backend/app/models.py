@@ -634,6 +634,26 @@ class CaseWorkLog(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
 
 
+class FieldAlert(Base):
+    """⏰ Field discipline alert for a FOS: not checked in by 08:00, or no visit logged for 60 min
+    during the shift. Rings an alarm on the FOS phone and alerts their team lead(s)."""
+    __tablename__ = "field_alerts"
+    __table_args__ = (UniqueConstraint("user_id", "kind", "ref", name="uq_field_alert"),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True, nullable=False)
+    day = Column(Date, index=True, nullable=False)              # IST working day
+    kind = Column(String(20), index=True)                       # no_checkin / idle
+    ref = Column(String(40))                                    # day, or day + gap start (one alert per gap)
+    gap_start = Column(DateTime(timezone=True))                 # idle: last visit / check-in time
+    idle_minutes = Column(Integer, default=0)                   # grows while the gap continues
+    lat = Column(Float)
+    lng = Column(Float)
+    lead_ids = Column(JSON)                                     # team leads alerted
+    created_at = Column(DateTime(timezone=True), default=utcnow, index=True)
+    resolved_at = Column(DateTime(timezone=True))               # checked in / visit logged
+
+
 class Notification(Base):
     """A message delivered to one user (e.g. a FOS) — currently used when a caller /
     head-office updates a customer's new address or phone on one of their cases."""

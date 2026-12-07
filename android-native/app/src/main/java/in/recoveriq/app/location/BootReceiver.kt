@@ -25,6 +25,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val session = Session(context.applicationContext)
                 val user = session.user()
+                if (user?.isFieldAgent == true) FieldAlarm.scheduleMorning(context.applicationContext)   // ⏰ 08:00 alarm
                 if (user?.isFieldAgent == true && !session.token().isNullOrBlank()) {
                     Log.i("RQTrack", "BootReceiver: restarting tracking for ${user.email}")
                     ContextCompat.startForegroundService(

@@ -202,6 +202,31 @@ private fun MainNav(
     LaunchedEffect(Unit) {
         Realtime.openCase.collect { id -> nav.navigate("case/$id") }
     }
+    // ⏰ Field agent: arm the 08:00 alarm, ask once for exact-alarm / full-screen permission
+    // (Android 12+ / 14+), and check right away (e.g. opened the app at 8:30 without checking in).
+    val ctxFa = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(user.id) {
+        if (user.isFieldAgent) {
+            `in`.recoveriq.app.location.FieldAlarm.scheduleMorning(ctxFa.applicationContext)
+            val prefs = ctxFa.getSharedPreferences("field_alarm", android.content.Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("perm_asked", false)) {
+                prefs.edit().putBoolean("perm_asked", true).apply()
+                runCatching {
+                    val am = ctxFa.getSystemService(android.app.AlarmManager::class.java)
+                    if (android.os.Build.VERSION.SDK_INT >= 31 && am != null && !am.canScheduleExactAlarms())
+                        ctxFa.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            android.net.Uri.parse("package:" + ctxFa.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    val nm = ctxFa.getSystemService(android.app.NotificationManager::class.java)
+                    if (android.os.Build.VERSION.SDK_INT >= 34 && nm != null && !nm.canUseFullScreenIntent())
+                        ctxFa.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                            android.net.Uri.parse("package:" + ctxFa.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { `in`.recoveriq.app.location.FieldAlarm.check(ctxFa.applicationContext) }
+            }
+        }
+    }
     // Targeted alerts (e.g. caller/head-office updated a customer's new address/phone) →
     // post a phone notification so the field officer sees it even outside the app.
     val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext

@@ -20,7 +20,7 @@ from .routers import (auth, users, cases, imports, visits, calls, tracking, anal
                       team, mis, feedback, reminders, audit_log, archive, catalog, manpower,
                       notifications, dpr, support, attendance, collab, integrations, payouts, payroll_extra, payroll, services_api,
                       compliance, paylinks, outreach, settlements, smart, notices, insights, billing, skiptrace, open_api,
-                      fos_reports, team_follow, case_query, tl_alerts, perms_api, work_log)
+                      fos_reports, team_follow, case_query, tl_alerts, perms_api, work_log, field_alerts)
 
 settings = get_settings()
 
@@ -806,7 +806,7 @@ for r in (auth, users, cases, imports, visits, calls, tracking, analytics, ai, d
           reminders, audit_log, archive, catalog, manpower, notifications, dpr, support,
           attendance, collab, integrations, payouts, payroll_extra, payroll, services_api,
           compliance, paylinks, outreach, settlements, smart, notices, insights, billing, skiptrace, open_api,
-          fos_reports, team_follow, case_query, tl_alerts, perms_api, work_log):
+          fos_reports, team_follow, case_query, tl_alerts, perms_api, work_log, field_alerts):
     app.include_router(r.router)
 app.include_router(paylinks.public)          # /pay/<token> customer page (gated by the Payments add-on)
 app.include_router(open_api.admin_router)    # /api/apikeys
@@ -865,6 +865,13 @@ async def _attendance_sweeper():
                 db = SessionLocal()
                 try:
                     _att.sweep(db)
+                except Exception:
+                    db.rollback()
+                try:
+                    from .routers import field_alerts as _fa
+                    _fa.sweep(db)                 # ⏰ FOS not checked in by 8:00 / idle 60 min
+                except Exception:
+                    db.rollback()
                 finally:
                     db.close()
             await asyncio.to_thread(_sweep)     # DB work off the event loop

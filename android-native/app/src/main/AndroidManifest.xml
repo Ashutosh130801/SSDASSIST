@@ -21,6 +21,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- ⏰ Field alarm: exact 08:00 alarm + 15-min re-checks, full-screen pop-up over the lock screen -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Install a downloaded APK for the in-app updater. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -103,5 +107,18 @@
         <receiver
             android:name=".location.MotionReceiver"
             android:exported="false" />
+
+        <!-- ⏰ Field alarm: 08:00 check-in alarm + 15-min re-checks -->
+        <receiver
+            android:name=".location.FieldAlarmReceiver"
+            android:exported="false" />
+        <activity
+            android:name=".location.FieldAlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.RecoverIQ" />
     </application>
 </manifest>

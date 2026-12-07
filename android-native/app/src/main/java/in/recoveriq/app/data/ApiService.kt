@@ -381,6 +381,10 @@ interface ApiService {
     @POST("api/notifications/read-all")
     suspend fun markAllNotificationsRead()
 
+    // --- ⏰ Field discipline (not checked in by 8:00 / no visit for 60 min) ---
+    @GET("api/field-alerts/my-status")
+    suspend fun fieldStatus(): FieldStatus
+
     // --- 📝 Case work log ---
     @GET("api/case-work/{id}")
     suspend fun workLog(@Path("id") id: Int): WorkLogList

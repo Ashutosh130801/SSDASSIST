@@ -12249,13 +12249,13 @@ function TeamFollowManageModal({ onClose, initialId, config }) {
 }
 
 const NAV = {
-  admin: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['sheet', '📊', 'Live Sheet'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['legal', '⚖️', 'Litigation'], ['map', '📍', 'Field Tracking'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['archive', '🗄️', 'Monthly Archive'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['preqs', '📝', 'Change Requests'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['templates', '💬', 'Communication'], ['devices', '📱', 'Devices'], ['ai', '✨', 'AI Assist'], ['connections', '🔌', 'Connections'], ['payroll', '💰', 'Salary & Payslips'], ['security', '🔒', 'Security']],
-  manager: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['legal', '⚖️', 'Litigation'], ['map', '📍', 'Field Tracking'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['templates', '💬', 'Communication'], ['devices', '📱', 'Devices'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
+  admin: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['sheet', '📊', 'Live Sheet'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['legal', '⚖️', 'Litigation'], ['map', '📍', 'Field Tracking'], ['fieldalerts', '⏰', 'Field Alerts'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['archive', '🗄️', 'Monthly Archive'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['preqs', '📝', 'Change Requests'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['templates', '💬', 'Communication'], ['devices', '📱', 'Devices'], ['ai', '✨', 'AI Assist'], ['connections', '🔌', 'Connections'], ['payroll', '💰', 'Salary & Payslips'], ['security', '🔒', 'Security']],
+  manager: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['legal', '⚖️', 'Litigation'], ['map', '📍', 'Field Tracking'], ['fieldalerts', '⏰', 'Field Alerts'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['templates', '💬', 'Communication'], ['devices', '📱', 'Devices'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
   fos: [['dashboard', '📊', 'My Stats'], ['myperf', '🏆', 'My Performance'], ['fcases', '🗂️', 'My Accounts'], ['jointcases', '🤝', 'Joint Cases'], ['fmap', '📍', 'Field Tracking'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
   telecaller: [['dashboard', '📊', 'My Stats'], ['myperf', '🏆', 'My Performance'], ['queue', '📞', 'Calling'], ['sheet', '📊', 'Live Sheet'], ['feedback', '🏦', 'Bank Feedback'], ['ptp', '🤝', 'PTP Tracker'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
   teamlead: [['tldash', '👥', 'My Team'], ['tlalerts', '🚨', 'Feedback Alerts'], ['portfolios', '🗂️', 'My Portfolios'], ['cases', '🗂️', 'Team Accounts'], ['mis', '📈', 'MIS'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['audit', '📜', 'Audit Log'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
   backend: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Accounts'], ['escalations', '🚩', 'Escalations'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['security', '🔒', 'Security']],
-  headoffice: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Portfolios'], ['sheet', '📊', 'Live Sheet'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['map', '📍', 'Field Tracking'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['connections', '🔌', 'Connections'], ['security', '🔒', 'Security']],
+  headoffice: [['dashboard', '📊', 'Dashboard'], ['cases', '🗂️', 'Portfolios'], ['sheet', '📊', 'Live Sheet'], ['ptp', '🤝', 'PTP Tracker'], ['escalations', '🚩', 'Escalations'], ['map', '📍', 'Field Tracking'], ['fieldalerts', '⏰', 'Field Alerts'], ['records', '🗃️', 'Activity'], ['audit', '📜', 'Audit Log'], ['staff', '👥', 'Team'], ['manpower', '🧑‍💼', 'Manpower'], ['mis', '📈', 'MIS'], ['feedback', '🏦', 'Bank Feedback'], ['leave', '🌴', 'Leave'], ['ai', '✨', 'AI Assist'], ['connections', '🔌', 'Connections'], ['security', '🔒', 'Security']],
   hr: [['manpower', '🧑‍💼', 'Manpower'], ['preqs', '📝', 'Change Requests'], ['leave', '🌴', 'Leave'], ['payroll', '💰', 'Salary & Payslips'], ['profile', '🪪', 'My E-ID'], ['security', '🔒', 'Security']],
   it: [['attendance', '🕐', 'Attendance'], ['profile', '🪪', 'My E-ID'], ['leave', '🌴', 'Leave'], ['security', '🔒', 'Security']],
   staff: [['attendance', '🕐', 'Attendance'], ['profile', '🪪', 'My E-ID'], ['leave', '🌴', 'Leave'], ['security', '🔒', 'Security']],
@@ -12331,7 +12331,57 @@ function TLAlertBell({ onOpen, active }) {
     🚨{d.unread > 0 && <span style={{ position: 'absolute', top: -5, right: -5, background: d.high ? '#b91c1c' : '#d97706', color: '#fff', borderRadius: 10, fontSize: 10, minWidth: 16, height: 16, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}>{d.unread > 99 ? '99+' : d.unread}</span>}
   </button>;
 }
-function TLAlertsView({ user, leadId }) {
+/* ⏰ Field discipline — FOS not checked in by 8:00, or no visit for 60+ min during 8:00–19:00.
+   Raised by the server every few minutes; the FOS phone rings, the team lead(s) are notified. */
+function FieldAlertsView({ user, onBack }) {
+  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+  const [f, setF] = useState({ day_from: today, day_to: today, kind: '', status: '' });
+  const [d, setD] = useState(null); const [err, setErr] = useState('');
+  const qs = () => new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
+  const load = () => api('/api/field-alerts?' + qs()).then(x => { setD(x); setErr(''); }).catch(e => setErr(e.message));
+  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [f]);
+  const S = (d && d.summary) || {};
+  const set = k => e => setF({ ...f, [k]: e.target.value });
+  return <div>
+    <div className="section-h"><h2 style={{ margin: 0 }}>⏰ Field discipline alerts</h2>
+      <div style={{ display: 'flex', gap: 8 }}>
+        {onBack && <button className="btn sm" onClick={onBack}>← Feedback alerts</button>}
+        <button className="btn gold sm" disabled={!d || !d.rows.length} onClick={() => download('/api/field-alerts/export.xlsx?' + qs(), 'Field_alerts_' + f.day_from + '.xlsx').catch(e => toast(e.message, 'err'))}>⬇ Download (Excel)</button></div></div>
+    <p className="muted" style={{ fontSize: 13, marginTop: -4 }}>FOS who had <b>not checked in by 8:00 AM</b>, or logged <b>no visit for 60+ minutes</b> between 8:00 AM and 7:00 PM. Their phone rings every 15 min until it's fixed. Sundays and approved leave are skipped. Refreshes every minute.</p>
+    <div className="toolbar" style={{ gap: 8, flexWrap: 'wrap' }}>
+      <label className="muted" style={{ fontSize: 12 }}>From</label><input className="input" type="date" value={f.day_from} onChange={set('day_from')} style={{ maxWidth: 160 }} />
+      <label className="muted" style={{ fontSize: 12 }}>To</label><input className="input" type="date" value={f.day_to} onChange={set('day_to')} style={{ maxWidth: 160 }} />
+      <select className="input" value={f.kind} onChange={set('kind')} style={{ maxWidth: 200 }}><option value="">All alerts</option><option value="no_checkin">Not checked in by 8:00</option><option value="idle">No visit for 60+ min</option></select>
+      <select className="input" value={f.status} onChange={set('status')} style={{ maxWidth: 150 }}><option value="">Open + resolved</option><option value="open">Still open</option><option value="resolved">Resolved</option></select>
+    </div>
+    {d && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
+      <span className="pill" style={{ background: 'rgba(220,38,38,.12)', color: '#b91c1c', fontWeight: 700 }}>{S.open || 0} open now</span>
+      <span className="pill">{S.no_checkin || 0} not checked in</span><span className="pill">{S.idle || 0} idle gaps</span><span className="pill">{S.people || 0} people</span></div>}
+    {err && <div className="glass card" style={{ color: 'var(--bad)' }}>{err}</div>}
+    {!d ? <Loader /> : !d.rows.length ? <div className="glass card muted">No field alerts for these dates. 👍</div> :
+      <div className="tablewrap" style={{ maxHeight: 'calc(100vh - 330px)', overflow: 'auto' }}><table style={{ fontSize: 12.5 }}>
+        <thead><tr><th>Date</th><th>FOS</th><th>Branch</th><th>Alert</th><th>Raised</th><th>Idle since</th><th>Idle</th><th>Status</th><th>Team lead</th><th></th></tr></thead>
+        <tbody>{d.rows.map(r => <tr key={r.id} style={{ boxShadow: r.open ? 'inset 3px 0 0 ' + (r.kind === 'no_checkin' ? '#dc2626' : '#d97706') : undefined }}>
+          <td>{fmtDate(r.day)}</td>
+          <td><b>{r.name}</b><div className="muted" style={{ fontSize: 11 }}>{r.emp_code || ''}</div></td>
+          <td>{r.branch || '—'}</td>
+          <td><span className="pill" style={{ background: r.kind === 'no_checkin' ? 'rgba(220,38,38,.12)' : 'rgba(245,158,11,.16)', color: r.kind === 'no_checkin' ? '#b91c1c' : '#b45309' }}>{r.kind === 'no_checkin' ? '🚫 ' : '⏳ '}{r.label}</span></td>
+          <td>{r.at ? fmtTime(r.at) : '—'}</td>
+          <td>{r.gap_start ? fmtTime(r.gap_start) : '—'}</td>
+          <td>{r.idle_minutes != null ? (r.idle_minutes >= 60 ? Math.floor(r.idle_minutes / 60) + 'h ' + (r.idle_minutes % 60) + 'm' : r.idle_minutes + 'm') : '—'}</td>
+          <td>{r.open ? <b style={{ color: '#b91c1c' }}>Open</b> : <span style={{ color: 'var(--good)' }}>✓ {fmtTime(r.resolved_at)}</span>}</td>
+          <td style={{ fontSize: 12 }}>{r.leads.join(', ') || '—'}</td>
+          <td style={{ whiteSpace: 'nowrap' }}>{r.phone && <a className="btn ghost sm" href={'tel:' + r.phone}>📞</a>}
+            {r.lat && <a className="btn ghost sm" href={`https://maps.google.com/?q=${r.lat},${r.lng}`} target="_blank" rel="noreferrer" title="Last known location">📍</a>}</td>
+        </tr>)}</tbody></table></div>}
+  </div>;
+}
+function TLAlertsView(props) {
+  const [mode, setMode] = useState('feedback');
+  return mode === 'field' ? <FieldAlertsView user={props.user} onBack={() => setMode('feedback')} />
+    : <TLFeedbackAlertsView {...props} onField={() => setMode('field')} />;
+}
+function TLFeedbackAlertsView({ user, leadId, onField }) {
   const [tab, setTab] = useState('all');
   const [f, setF] = useState({ month_bucket: 'current', bank: '', product: '', branch: '', dispo: '', severity: '', status: '', q: '', days: '' });
   const [d, setD] = useState(null); const [err, setErr] = useState('');
@@ -12362,6 +12412,7 @@ function TLAlertsView({ user, leadId }) {
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
       {[['all', '📋 All', C.all], ['fos', '🚶 FOS visit remarks', C.fos], ['tc', '📞 Caller (TC) remarks', C.tc]].map(([k, l, n]) =>
         <div key={k} className={cx('chip', tab === k && 'on')} onClick={() => setTab(k)}>{l} {n != null && <b style={{ marginLeft: 4 }}>{n}</b>}</div>)}
+      {onField && !leadId && <div className="chip" onClick={onField} title="FOS not checked in by 8:00 / no visit for 60+ min">⏰ Field discipline</div>}
       <span style={{ flex: 1 }} />
       {C.high > 0 && <span className="pill" style={{ background: 'rgba(220,38,38,.12)', color: '#b91c1c', fontWeight: 700 }}>{C.high} high severity</span>}
       {C.open > 0 && <span className="pill">{C.open} open</span>}
@@ -14556,6 +14607,7 @@ function Shell({ user, config, onLogout, installEvt, onInstall, canSwitchView, o
       case 'payslips': return <MyPayslips />;
       case 'tlalerts': return <TLAlertsView user={user} />;
       case 'perms': return <PermissionsView user={user} />;
+      case 'fieldalerts': return <FieldAlertsView user={user} />;
       case 'attendance': return <AttendanceView user={user} />;
       case 'todo': return <TodoView user={user} />;
       case 'rtsb': return <RTSBView user={user} />;

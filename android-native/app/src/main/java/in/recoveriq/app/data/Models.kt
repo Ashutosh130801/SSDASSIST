@@ -989,3 +989,24 @@ data class WorkLogList(
     @Json(name = "last_touch") val lastTouch: WorkLastTouch? = null,
     @Json(name = "next_step") val nextStep: WorkLogEntry? = null,
 )
+
+
+// ---- ⏰ Field discipline status (server decides; phone rings) ----
+@JsonClass(generateAdapter = true)
+data class FieldAlarmInfo(
+    val kind: String = "",
+    val ref: String = "",
+    val title: String = "",
+    val body: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class FieldStatus(
+    val applies: Boolean = false,
+    val skip: String? = null,
+    @Json(name = "in_shift") val inShift: Boolean = false,
+    @Json(name = "checked_in") val checkedIn: Boolean = false,
+    @Json(name = "idle_minutes") val idleMinutes: Int? = null,
+    @Json(name = "repeat_minutes") val repeatMinutes: Int = 15,
+    val alarm: FieldAlarmInfo? = null,
+)
