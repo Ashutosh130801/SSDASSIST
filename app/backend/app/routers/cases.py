@@ -1461,23 +1461,72 @@ def joint_unallocate(body: dict = Body(...), db: Session = Depends(get_db),
     ids = [int(x) for x in (body.get("case_ids") or []) if str(x).isdigit()]
     if not ids:
         raise HTTPException(status_code=400, detail="No cases selected")
-    cases = _scope(db.query(models.Case), user).filter(models.Case.id.in_(ids)).all()
+    only_fos = int(body["fos_id"]) if str(body.get("fos_id") or "").isdigit() else None
+    cases = _scope(db.query(models.Case), user, all_periods=True).filter(models.Case.id.in_(ids)).all()
+    if only_fos:
+        cases = [c for c in cases if c.joint_fos_id == only_fos]
     changed = 0
     batch = audit.Batch(db, user, "joint_unallocate", "Joint FOS removed")
     for case in cases:
         if not case.joint_fos_id:
             continue
+        old_j = case.joint_fos_id
         case.joint_fos_id = None
         case.joint_assigned_at = None
         case.joint_assigned_by = None
         case.joint_note = None
         # keep joint_collected_at history as-is (a past collection credit stays recorded)
-        batch.record("joint_unallocate", case, detail="Joint FOS removed")
+        batch.record("joint_unallocate", case, old=(db.get(models.User, old_j).name if old_j and db.get(models.User, old_j) else None),
+                     detail="Joint FOS removed" + (f" · {body.get('reason')}" if (body.get("reason") or "").strip() else ""))
         audit.stamp_case(case, user)
         changed += 1
     batch.close("joint FOS removed")
     db.commit()
     return {"joint_unallocated": changed}
+
+
+@router.get("/joint-list")
+def joint_list(bank: str | None = None, product: str | None = None, period: str | None = None,
+               month_bucket: str | None = None, fos_id: int | None = None, db: Session = Depends(get_db),
+               user: models.User = Depends(require_roles("admin", "headoffice", "teamlead", "manager"))):
+    """Every joint-allocated case in a portfolio (within the viewer's scope), with the joint FOS, the
+    primary FOS, note and whether the joint FOS has already collected — to review / remove joint FOS."""
+    q = _scope(db.query(models.Case), user, all_periods=True).filter(models.Case.joint_fos_id.isnot(None))
+    if bank:
+        q = q.filter(models.Case.bank == bank)
+    if product:
+        q = q.filter(models.Case.product == product)
+    if period:
+        q = q.filter(models.Case.period == period)
+    elif month_bucket == "current":
+        q = q.filter(models.Case.period == _current_period())
+    elif month_bucket == "next":
+        q = q.filter(models.Case.period == _next_period())
+    elif month_bucket == "last":
+        q = q.filter(models.Case.period == _last_period())
+    if fos_id:
+        q = q.filter(models.Case.joint_fos_id == fos_id)
+    cases = q.order_by(models.Case.joint_assigned_at.desc()).limit(3000).all()
+    ids = {c.joint_fos_id for c in cases} | {c.assigned_fos_id for c in cases if c.assigned_fos_id} | \
+          {c.joint_assigned_by for c in cases if c.joint_assigned_by}
+    users = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(ids or {-1})).all()}
+    rows, people = [], {}
+    for c in cases:
+        j = users.get(c.joint_fos_id)
+        p = users.get(c.assigned_fos_id)
+        by = users.get(c.joint_assigned_by)
+        people.setdefault(c.joint_fos_id, {"id": c.joint_fos_id, "name": j.name if j else "—",
+                                           "emp_code": j.emp_code if j else None, "count": 0})
+        people[c.joint_fos_id]["count"] += 1
+        rows.append({"id": c.id, "customer": c.customer_name, "account": c.account_no, "bank": c.bank,
+                     "product": c.product, "period": c.period, "pending": float(c.pending_amount or 0),
+                     "paid_status": c.paid_status, "joint_fos_id": c.joint_fos_id,
+                     "joint_fos": j.name if j else "—", "joint_fos_code": j.emp_code if j else None,
+                     "primary_fos": p.name if p else "—", "primary_fos_code": p.emp_code if p else None,
+                     "note": c.joint_note, "by": by.name if by else None,
+                     "at": c.joint_assigned_at.isoformat() if c.joint_assigned_at else None,
+                     "collected": c.joint_collected_at is not None})
+    return {"rows": rows, "people": sorted(people.values(), key=lambda x: -x["count"]), "total": len(rows)}
 
 
 @router.get("/joint-mine", response_model=list[schemas.CaseOut])
@@ -2349,3 +2398,14 @@ def _play_rec(v):
     """Fresh, playable link for a stored call-recording reference (see integrations)."""
     from .integrations import playable_recording_url
     return playable_recording_url(v)
+
+
+# Static GET paths declared after "/{case_id}" (joint-list, joint-mine, …) would otherwise be swallowed
+# by it (422 "unable to parse string as an integer"). Move every literal path ahead of the param routes.
+def _static_first():
+    lit = [r for r in router.routes if "{" not in getattr(r, "path", "")]
+    par = [r for r in router.routes if "{" in getattr(r, "path", "")]
+    router.routes[:] = lit + par
+
+
+_static_first()

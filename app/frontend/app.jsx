@@ -2097,6 +2097,85 @@ function AllocTransferModal({ onClose, onDone }) {
 
 /* Joint-allocate selected cases to a SECOND FOS (new-address visit). The case stays with its
    primary FOS; the joint FOS gets it in a separate list to visit and collect. HO + TL → any FOS. */
+// 🤝 Review a portfolio's joint-allocated cases and remove the joint FOS from selected ones.
+function JointCasesModal({ bank, product, period, monthBucket, onClose, onDone }) {
+  const [data, setData] = useState(null);
+  const [who, setWho] = useState('');          // filter by joint FOS id
+  const [q, setQ] = useState('');
+  const [picked, setPicked] = useState({});
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => {
+    const p = new URLSearchParams();
+    if (bank) p.set('bank', bank); if (product) p.set('product', product);
+    if (period) p.set('period', period); else if (monthBucket) p.set('month_bucket', monthBucket);
+    api('/api/cases/joint-list?' + p.toString()).then(setData).catch(e => { toast(e.message, 'err'); setData({ rows: [], people: [], total: 0 }); });
+  };
+  useEffect(load, [bank, product, period, monthBucket]);
+  const rows = (data?.rows || []).filter(r => (!who || String(r.joint_fos_id) === String(who)) &&
+    (!q || `${r.customer} ${r.account} ${r.joint_fos} ${r.primary_fos}`.toLowerCase().includes(q.toLowerCase())));
+  const ids = Object.keys(picked).filter(k => picked[k]).map(Number);
+  const allOn = rows.length > 0 && rows.every(r => picked[r.id]);
+  const toggleAll = () => { const n = { ...picked }; rows.forEach(r => { n[r.id] = !allOn; }); setPicked(n); };
+  const whoName = who ? (data?.people || []).find(p => String(p.id) === String(who))?.name : null;
+  const remove = async () => {
+    if (!ids.length) return;
+    if (!confirm(`Remove ${whoName ? whoName + ' as ' : 'the '}joint FOS from ${ids.length} case(s)? The primary FOS keeps the case.`)) return;
+    setBusy(true);
+    try {
+      const r = await api('/api/cases/joint-unallocate', { method: 'POST',
+        body: { case_ids: ids, fos_id: who ? Number(who) : null, reason: reason.trim() || null } });
+      toast(`Joint FOS removed from ${r.joint_unallocated} case(s).`);
+      setPicked({}); setReason(''); load(); onDone && onDone();
+    } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
+  };
+  const scope = [bank, product, period || ({ current: 'this month', next: 'next month', last: 'last month' })[monthBucket] || 'all months'].filter(Boolean).join(' · ');
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal glass" onClick={e => e.stopPropagation()} style={{ maxWidth: 980, width: '96%' }}>
+        <div className="section-h"><h3>🤝 Joint-allocated cases <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>· {scope}</span></h3>
+          <button className="btn ghost sm" onClick={onClose}>✕</button></div>
+        {!data ? <div className="muted">Loading…</div> : <>
+          <div className="chips" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+            <div className={cx('chip', !who && 'on')} onClick={() => { setWho(''); setPicked({}); }}>All joint FOS ({data.total})</div>
+            {data.people.map(p => <div key={p.id} className={cx('chip', String(who) === String(p.id) && 'on')}
+              onClick={() => { setWho(String(p.id)); setPicked({}); }}>{p.name}{p.emp_code ? ` (${p.emp_code})` : ''} · {p.count}</div>)}
+          </div>
+          <input className="input" placeholder="Search customer / account / FOS…" value={q} onChange={e => setQ(e.target.value)} style={{ marginBottom: 8 }} />
+          <div style={{ maxHeight: '52vh', overflow: 'auto' }}>
+            <table className="tbl" style={{ width: '100%' }}>
+              <thead><tr>
+                <th style={{ width: 28 }}><input type="checkbox" checked={allOn} onChange={toggleAll} /></th>
+                <th>Customer</th><th>Account</th><th>Primary FOS</th><th>Joint FOS</th><th>Pending</th><th>Note</th><th>Joint since</th><th></th>
+              </tr></thead>
+              <tbody>
+                {rows.map(r => <tr key={r.id} onClick={() => setPicked({ ...picked, [r.id]: !picked[r.id] })} style={{ cursor: 'pointer' }}>
+                  <td><input type="checkbox" checked={!!picked[r.id]} readOnly /></td>
+                  <td>{r.customer}</td><td className="mono">{r.account}</td>
+                  <td>{r.primary_fos}{r.primary_fos_code ? <span className="muted"> ({r.primary_fos_code})</span> : null}</td>
+                  <td><b>{r.joint_fos}</b>{r.joint_fos_code ? <span className="muted"> ({r.joint_fos_code})</span> : null}</td>
+                  <td>₹ {Number(r.pending || 0).toLocaleString('en-IN')}</td>
+                  <td className="muted" style={{ maxWidth: 200, fontSize: 12 }}>{r.note || '—'}</td>
+                  <td className="muted" style={{ fontSize: 12 }}>{r.at ? new Date(r.at).toLocaleDateString('en-IN') : '—'}{r.by ? ` · by ${r.by}` : ''}</td>
+                  <td>{r.collected && <span className="badge good" title="Joint FOS already logged a paid visit — collection credit stays with him">✅ collected</span>}</td>
+                </tr>)}
+                {!rows.length && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center', padding: 18 }}>No joint-allocated cases here.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="toolbar" style={{ marginTop: 10, gap: 8 }}>
+            <input className="input" style={{ maxWidth: 320 }} maxLength={200} placeholder="Reason (optional)" value={reason} onChange={e => setReason(e.target.value)} />
+            <div style={{ flex: 1 }} />
+            <span className="muted" style={{ fontSize: 12 }}>{ids.length} selected</span>
+            <button className="btn" style={{ background: 'var(--bad)', color: '#fff', border: 'none' }} disabled={busy || !ids.length} onClick={remove}>
+              {busy ? 'Removing…' : `Remove ${whoName ? whoName + ' ' : 'joint FOS '}from ${ids.length}`}</button>
+          </div>
+        </>}
+      </div>
+    </div>
+  );
+}
+
 function JointAllocateModal({ caseIds, onClose, onDone }) {
   const [users, setUsers] = useState(null);
   const [fosId, setFosId] = useState('');
@@ -2281,6 +2360,7 @@ function CasesView({ user }) {
   const [reassignOpen, setReassignOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [jointOpen, setJointOpen] = useState(false);
+  const [jointListOpen, setJointListOpen] = useState(false);
   const isAdmin = user.role === 'admin';
   const isHO = ['headoffice', 'admin'].includes(user.role);   // head office / admin may remove/restore cases
   const canUploads = ['headoffice', 'admin'].includes(user.role);  // …and undo a whole upload batch
@@ -2635,6 +2715,7 @@ function CasesView({ user }) {
             placeholder="Cycle day" value={cyc} onChange={e => setCyc(e.target.value)} />}
           {(isHO || canReassign) && <><div style={{ flex: 1 }} />
             {canReassign && <button className="btn" onClick={() => setTransferOpen(true)} title="Move a caller/FOS/TL's cases to someone else">🔀 Transfer by person</button>}
+            {canReassign && <button className="btn" onClick={() => setJointListOpen(true)} title="See joint-allocated cases in this portfolio and remove a joint FOS">🤝 Joint cases</button>}
             {pickedIds.length > 0 && canReassign && <button className="btn gold"
               onClick={() => setReassignOpen(true)}>🔀 Re-allocate {pickedIds.length}</button>}
             {pickedIds.length > 0 && canReassign && <button className="btn"
@@ -2728,6 +2809,8 @@ function CasesView({ user }) {
         onDone={() => { setTransferOpen(false); load(); loadSummary(); }} />}
       {jointOpen && <JointAllocateModal caseIds={pickedIds} onClose={() => setJointOpen(false)}
         onDone={() => { setJointOpen(false); clearPicks(); load(); }} />}
+      {jointListOpen && <JointCasesModal bank={bank} product={product} period={cardPeriod} monthBucket={monthB}
+        onClose={() => setJointListOpen(false)} onDone={load} />}
       {drawer && <CaseDrawer c={drawer} onClose={() => setDrawer(null)} onChanged={load} />}
     </div>
   );
