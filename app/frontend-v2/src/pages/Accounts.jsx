@@ -267,6 +267,7 @@ export default function Accounts() {
             {openState === 'closed' && <input className="input" type="number" min="1" max="31" placeholder="Cycle day" value={cyc} onChange={e => setCyc(e.target.value)} style={{ width: 110 }} />}
             <div className="grow" />
             {canReassign && <button className="btn sm" onClick={() => ui.modal('AllocTransferModal', {}).then(reloadAll)}><Shuffle />Transfer by person</button>}
+            {canReassign && <button className="btn sm" title="Joint-allocated cases in this portfolio — remove a joint FOS" onClick={() => ui.modal('JointCasesModal', { bank, product, period: cardPeriod, monthBucket: mb }).then(ok => { if (ok) reloadAll(); })}><Users2 />Joint cases</button>}
             {canReassign && pickedIds.length > 0 && <button className="btn sm primary" onClick={() => ui.modal('ReassignModal', { ids: pickedIds }).then(ok => { if (ok) { setPicked({}); reloadAll(); } })}><Shuffle />Re-allocate {pickedIds.length}</button>}
             {canReassign && pickedIds.length > 0 && <button className="btn sm" onClick={() => ui.modal('JointAllocateModal', { caseIds: pickedIds }).then(ok => { if (ok) { setPicked({}); reloadAll(); } })}><Users2 />Joint allocate {pickedIds.length}</button>}
             {isHO && pickedIds.length > 0 && <button className="btn sm danger-solid" onClick={() => setDelOpen(true)}><Trash2 />Delete {pickedIds.length}</button>}
