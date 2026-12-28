@@ -608,7 +608,7 @@ def fos_roster(date: str | None = None, db: Session = Depends(get_db),
 @router.get("/distance-report")
 def distance_report(start: str, end: str, officer_id: int | None = None,
                     db: Session = Depends(get_db),
-                    admin: models.User = Depends(require_roles("admin", "manager"))):
+                    admin: models.User = Depends(require_roles("admin", "manager", "headoffice"))):
     """Excel attendance/distance report: per-officer per-day km travelled and active hours
     across an inclusive IST date range (start & end = 'YYYY-MM-DD')."""
     try:
@@ -621,7 +621,8 @@ def distance_report(start: str, end: str, officer_id: int | None = None,
     if end_utc <= start_utc:
         raise HTTPException(status_code=400, detail="end date must be on or after start date")
 
-    q = db.query(models.LocationPing).filter(
+    q = db.query(models.LocationPing.officer_id, models.LocationPing.latitude, models.LocationPing.longitude,
+                 models.LocationPing.created_at).filter(
         models.LocationPing.created_at >= start_utc, models.LocationPing.created_at < end_utc)
     if officer_id:
         q = q.filter(models.LocationPing.officer_id == officer_id)

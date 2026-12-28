@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { AlarmClock, CalendarCheck2, CalendarClock, Handshake, RefreshCw, X, PhoneCall, Footprints } from 'lucide-react';
-import { api, qs } from '../lib/api.js';
+import { AlarmClock, CalendarCheck2, CalendarClock, Handshake, RefreshCw, X, PhoneCall, Footprints, FileSpreadsheet } from 'lucide-react';
+import { api, qs, download } from '../lib/api.js';
 import { inr, num, cx } from '../lib/format.js';
-import { Card, Kpi, Pill, Empty, Skeleton, useLoad } from '../components/ui.jsx';
+import { Card, Kpi, Pill, Empty, Skeleton, useLoad, useToast } from '../components/ui.jsx';
 import { ModuleHead, SearchBox, useLive, useClassicUI } from '../modules/kit.jsx';
 
 const BUCKETS = [['overdue', 'Overdue', 'bad'], ['today', 'Due today', 'warn'], ['upcoming', 'Upcoming', 'info']];
@@ -15,6 +15,8 @@ export default function Ptp() {
   const [bank, setBank] = useState(''); const [product, setProduct] = useState('');
   const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [caller, setCaller] = useState(''); const [fos, setFos] = useState('');
+  const toast = useToast();
+  const [cyc, setCyc] = useState(''); const [bkt, setBkt] = useState(''); const [dlBusy, setDlBusy] = useState(false);
   const { data, loading, error, reload } = useLoad(() => api('/api/calls/ptp-tracker' + qs({ bank, product, date_from: from, date_to: to, caller_id: caller, fos_id: fos })), [bank, product, from, to, caller, fos]);
   const { data: meta } = useLoad(() => api('/api/calls/ptp-tracker').catch(() => ({ rows: [] })), []);
   useLive(reload);
@@ -25,14 +27,26 @@ export default function Ptp() {
   const match = (c) => { const s = q.trim().toLowerCase(); if (!s) return true; const d = s.replace(/\D/g, '');
     const f = [c.customer_name, c.account_no, c.card_no, c.phone, c.alt_phone, c.pincode];
     return f.some(v => v && String(v).toLowerCase().includes(s)) || (d && f.some(v => v && String(v).replace(/\D/g, '').includes(d))); };
-  const visible = ((data && data.rows) || []).filter(r => match(r.case));
+  const allRows = (data && data.rows) || [];
+  const cycles = [...new Set(allRows.map(r => r.case.cycle).filter(Boolean))].sort((a, b) => Number(a) - Number(b) || String(a).localeCompare(String(b)));
+  const dpdBkts = [...new Set(allRows.map(r => r.case.bucket).filter(Boolean))].sort();
+  const visible = allRows.filter(r => match(r.case) && (!cyc || String(r.case.cycle) === cyc) && (!bkt || r.case.bucket === bkt));
   const promised = visible.reduce((s, r) => s + (Number(r.ptp_amount) || 0), 0);
-  const anyF = bank || product || from || to || caller || fos || q;
+  const anyF = bank || product || from || to || caller || fos || q || cyc || bkt;
+  const nShown = visible.filter(r => !seg || r.bucket === seg).length;
+  const downloadXl = async () => {
+    const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+    const name = ['PTP_Tracker', bank, product, seg, today].filter(Boolean).join('_').replace(/[^\w.-]+/g, '_') + '.xlsx';
+    setDlBusy(true);
+    try { await download('/api/calls/ptp-tracker/export.xlsx' + qs({ bank, product, date_from: from, date_to: to, caller_id: caller, fos_id: fos, segment: seg, q: q.trim(), cycle: cyc, dpd_bucket: bkt }), name); }
+    catch (e) { toast(e.message || 'Download failed', 'err'); } finally { setDlBusy(false); }
+  };
 
   return (
     <>
       <ModuleHead icon={Handshake} title="PTP Tracker" sub="Promises to pay — chase broken promises first">
         <button className="btn" onClick={reload}><RefreshCw />Refresh</button>
+        <button className="btn primary" disabled={dlBusy || !nShown} onClick={downloadXl} title="Excel of exactly what's shown — every filter applied"><FileSpreadsheet />{dlBusy ? 'Preparing…' : `Excel (${nShown})`}</button>
       </ModuleHead>
       <div className="grid g-kpi" style={{ marginBottom: 16 }}>
         {BUCKETS.map(([k, l, tone], i) => <button key={k} className={cx('kpi-btn', seg === k && 'on')} onClick={() => setSeg(seg === k ? '' : k)}>
@@ -53,7 +67,9 @@ export default function Ptp() {
           <select className="select" value={product} onChange={e => setProduct(e.target.value)}><option value="">All products</option>{products.map(p => <option key={p}>{p}</option>)}</select>
           <select className="select" value={caller} onChange={e => setCaller(e.target.value)}><option value="">All callers</option>{((data && data.callers) || []).map(u => <option key={u.id} value={u.id}>{u.name}{u.emp_code ? ` (${u.emp_code})` : ''}</option>)}</select>
           <select className="select" value={fos} onChange={e => setFos(e.target.value)}><option value="">All FOS</option>{((data && data.fos) || []).map(u => <option key={u.id} value={u.id}>{u.name}{u.emp_code ? ` (${u.emp_code})` : ''}</option>)}</select>
-          {anyF && <button className="btn sm ghost" onClick={() => { setBank(''); setProduct(''); setFrom(''); setTo(''); setCaller(''); setFos(''); setQ(''); }}><X />Clear</button>}
+          {cycles.length > 0 && <select className="select" value={cyc} onChange={e => setCyc(e.target.value)}><option value="">All cycles</option>{cycles.map(c => <option key={c} value={String(c)}>Cycle {c}</option>)}</select>}
+          {dpdBkts.length > 0 && <select className="select" value={bkt} onChange={e => setBkt(e.target.value)}><option value="">All buckets</option>{dpdBkts.map(b => <option key={b}>{b}</option>)}</select>}
+          {anyF && <button className="btn sm ghost" onClick={() => { setBank(''); setProduct(''); setFrom(''); setTo(''); setCaller(''); setFos(''); setQ(''); setCyc(''); setBkt(''); }}><X />Clear</button>}
         </div>
       </div>
       {error && <div className="card" style={{ padding: 16, color: 'var(--bad)' }}>Couldn’t load the PTP tracker: {error}</div>}

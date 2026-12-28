@@ -3617,8 +3617,15 @@ function ReportModal({ officers, onClose }) {
   const today = istToday();
   const weekAgo = new Date(Date.now() - 6 * 864e5).toISOString().slice(0, 10);
   const [start, setStart] = useState(weekAgo); const [end, setEnd] = useState(today); const [oid, setOid] = useState('');
-  const dl = () => { const p = new URLSearchParams({ start, end }); if (oid) p.set('officer_id', oid);
-    download('/api/tracking/distance-report?' + p.toString(), `SSD_Attendance_${start}_to_${end}.xlsx`); };
+  const [busy, setBusy] = useState(false);
+  const dl = async () => {
+    if (!start || !end) { toast('Choose From and To dates', 'err'); return; }
+    if (end < start) { toast('"To" must be on or after "From"', 'err'); return; }
+    const p = new URLSearchParams({ start, end }); if (oid) p.set('officer_id', oid);
+    setBusy(true); toast('Preparing the report… large date ranges can take a minute.');
+    try { await download('/api/tracking/distance-report?' + p.toString(), `SSD_Attendance_${start}_to_${end}.xlsx`); }
+    finally { setBusy(false); }
+  };
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal glass" onClick={e => e.stopPropagation()}>
@@ -3633,7 +3640,7 @@ function ReportModal({ officers, onClose }) {
             <option value="">All field agents</option>
             {officers.filter(o => o.role === 'fos').map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select></div>
-        <button className="btn gold block" onClick={dl}>⬇ Download Excel report</button>
+        <button className="btn gold block" disabled={busy} onClick={dl}>{busy ? 'Preparing…' : '⬇ Download Excel report'}</button>
       </div>
     </div>
   );
@@ -6926,6 +6933,8 @@ function PTPTracker() {
   const [seg, setSeg] = useState('');   // '' = all; else overdue / today / upcoming (click a chip to filter)
   const [dFrom, setDFrom] = useState(''); const [dTo, setDTo] = useState('');   // promise-date calendar range
   const [callerF, setCallerF] = useState(''); const [fosF, setFosF] = useState('');   // caller / FOS filters
+  const [cycF, setCycF] = useState(''); const [bktF, setBktF] = useState('');        // cycle / DPD bucket filters
+  const [dlBusy, setDlBusy] = useState(false);
   const [opts, setOpts] = useState({ banks: [], products: [] });
   const load = () => { const p = new URLSearchParams(); if (bank) p.set('bank', bank); if (product) p.set('product', product);
     if (dFrom) p.set('date_from', dFrom); if (dTo) p.set('date_to', dTo);
@@ -6950,7 +6959,21 @@ function PTPTracker() {
     const digits = q.replace(/\D/g, ''); const fields = [c.customer_name, c.account_no, c.card_no, c.phone, c.alt_phone, c.pincode];
     return fields.some(v => v && String(v).toLowerCase().includes(q)) ||
       (digits && fields.some(v => v && String(v).replace(/\D/g, '').includes(digits))); };
-  const visible = data.rows.filter(r => matchQ(r.case));
+  const cycles = [...new Set(data.rows.map(r => r.case.cycle).filter(Boolean))].sort((a, b) => Number(a) - Number(b) || String(a).localeCompare(String(b)));
+  const dpdBkts = [...new Set(data.rows.map(r => r.case.bucket).filter(Boolean))].sort();
+  const visible = data.rows.filter(r => matchQ(r.case) && (!cycF || String(r.case.cycle) === cycF) && (!bktF || r.case.bucket === bktF));
+  const nShown = visible.filter(r => !seg || r.bucket === seg).length;
+  const downloadXl = async () => {
+    const p = new URLSearchParams();
+    if (bank) p.set('bank', bank); if (product) p.set('product', product);
+    if (dFrom) p.set('date_from', dFrom); if (dTo) p.set('date_to', dTo);
+    if (callerF) p.set('caller_id', callerF); if (fosF) p.set('fos_id', fosF);
+    if (seg) p.set('segment', seg); if (search.trim()) p.set('q', search.trim());
+    if (cycF) p.set('cycle', cycF); if (bktF) p.set('dpd_bucket', bktF);
+    const name = ['PTP_Tracker', bank, product, seg, istToday()].filter(Boolean).join('_').replace(/[^\w.-]+/g, '_') + '.xlsx';
+    setDlBusy(true);
+    try { await download('/api/calls/ptp-tracker/export.xlsx' + (p.toString() ? '?' + p : ''), name); } finally { setDlBusy(false); }
+  };
   return (
     <div>
       <div className="toolbar">
@@ -6975,7 +6998,14 @@ function PTPTracker() {
         <SearchSelect value={fosF} onChange={setFosF} allLabel="All FOS" placeholder="Search FOS…"
           options={(data.fos || []).map(u => ({ value: u.id, label: `${u.name}${u.emp_code ? ` (${u.emp_code})` : ''}` }))} />
         {(callerF || fosF) && <button className="btn ghost sm" onClick={() => { setCallerF(''); setFosF(''); }}>✕ staff</button>}
+        {cycles.length > 0 && <select className="input" style={{ maxWidth: 110 }} value={cycF} onChange={e => setCycF(e.target.value)} title="Cycle">
+          <option value="">All cycles</option>{cycles.map(c => <option key={c} value={String(c)}>Cycle {c}</option>)}</select>}
+        {dpdBkts.length > 0 && <select className="input" style={{ maxWidth: 120 }} value={bktF} onChange={e => setBktF(e.target.value)} title="Bucket">
+          <option value="">All buckets</option>{dpdBkts.map(b => <option key={b}>{b}</option>)}</select>}
         <button className="btn sm" onClick={load}>↻</button>
+        <button className="btn sm gold" disabled={dlBusy || !nShown} onClick={downloadXl}
+          title="Excel of exactly what's on screen — every filter applied (status, search, dates, bank, product, caller, FOS, cycle, bucket)">
+          {dlBusy ? 'Preparing…' : `⬇ Excel (${nShown})`}</button>
       </div>
       {visible.length === 0 ? <p className="muted">{search ? `No promises match "${search}".` : 'No active promises to pay right now.'}</p> :
         groups.filter(([key]) => !seg || key === seg).map(([key, label, cls]) => {

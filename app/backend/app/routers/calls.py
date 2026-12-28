@@ -293,6 +293,109 @@ def ptp_tracker(bank: str | None = None, product: str | None = None,
     return {"rows": rows, "counts": counts, "callers": caller_opts, "fos": fos_opts}
 
 
+@router.get("/ptp-tracker/export.xlsx")
+def ptp_tracker_export(bank: str | None = None, product: str | None = None,
+                       date_from: str | None = None, date_to: str | None = None,
+                       caller_id: int | None = None, fos_id: int | None = None,
+                       segment: str | None = None, q: str | None = None,
+                       cycle: str | None = None, dpd_bucket: str | None = None,
+                       db: Session = Depends(get_db),
+                       user: models.User = Depends(require_roles("telecaller", "admin", "manager",
+                                                                 "teamlead", "headoffice", "backend"))):
+    """Excel of the PTP tracker with EVERY on-screen filter applied (same scope as the screen):
+    bank, product, promise-date range, caller, FOS, segment (overdue/today/upcoming), search text,
+    cycle and DPD bucket. Sheets: PTP list + Summary (by segment, by caller, by FOS)."""
+    import io
+    from fastapi.responses import StreamingResponse
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    data = ptp_tracker(bank=bank, product=product, date_from=date_from, date_to=date_to,
+                       caller_id=caller_id, fos_id=fos_id, db=db, user=user)
+    rows = data["rows"]
+    if segment in ("overdue", "today", "upcoming"):
+        rows = [r for r in rows if r["bucket"] == segment]
+    if cycle:
+        rows = [r for r in rows if str(r["case"].cycle or "") == str(cycle)]
+    if dpd_bucket:
+        rows = [r for r in rows if str(r["case"].bucket or "") == str(dpd_bucket)]
+    if q and q.strip():
+        ql = q.strip().lower(); digits = "".join(ch for ch in ql if ch.isdigit())
+        def _m(c):
+            f = [c.customer_name, c.account_no, c.card_no, c.phone, c.alt_phone, c.pincode]
+            return any(v and ql in str(v).lower() for v in f) or \
+                (digits and any(v and digits in "".join(ch for ch in str(v) if ch.isdigit()) for v in f))
+        rows = [r for r in rows if _m(r["case"])]
+
+    def who(name, code, fallback):
+        return f"{name} ({code})" if name and code else (name or fallback or "")
+    seg_lbl = {"overdue": "Overdue", "today": "Due today", "upcoming": "Upcoming"}
+    wb = Workbook(); ws = wb.active; ws.title = "PTP list"
+    hdr = ["Status", "Customer", "Phone", "Bank", "Product", "Month", "Bucket", "Cycle", "Card / A/C",
+           "Outstanding", "Collected", "Promised (PTP)", "Promise date", "Days overdue", "Pending",
+           "Disposition", "Caller", "FOS", "Branch", "Recent notes"]
+    ws.append(hdr)
+    today = _ist_today()
+    summ_seg, summ_caller, summ_fos = {}, {}, {}
+    for r in rows:
+        c = r["case"]
+        pd = r["promised_date"]
+        over = (today - datetime.strptime(pd, "%Y-%m-%d").date()).days if pd and r["bucket"] == "overdue" else 0
+        caller = who(c.assigned_caller_name, c.assigned_caller_code, c.caller_name)
+        fos = who(c.assigned_fos_name, c.assigned_fos_code, c.fos_name)
+        notes = " | ".join(f"{(n.get('disposition') + ': ') if n.get('disposition') else ''}{n.get('text') or ''}"
+                           f" — {n.get('by') or ''}{(', ' + n['when']) if n.get('when') else ''}"
+                           for n in (r.get("notes") or [])[:5])
+        os_amt = float(c.enr or c.total_outstanding or c.funding_amount or 0)
+        ptp = r["ptp_amount"] or 0
+        ws.append([seg_lbl[r["bucket"]], c.customer_name, c.phone, c.bank, c.product, c.period, c.bucket, c.cycle,
+                   c.card_no or c.account_no, os_amt, float(c.received_amount or 0), r["ptp_amount"],
+                   pd, over or None, float(c.pending_amount or 0), c.disposition, caller, fos, c.branch, notes])
+        for d, k in ((summ_seg, seg_lbl[r["bucket"]]), (summ_caller, caller or "Unassigned"), (summ_fos, fos or "Unassigned")):
+            e = d.setdefault(k, [0, 0.0, 0.0]); e[0] += 1; e[1] += ptp; e[2] += float(c.pending_amount or 0)
+    head_fill = PatternFill("solid", fgColor="1F4E79")
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF"); cell.fill = head_fill; cell.alignment = Alignment(wrap_text=True)
+    widths = [11, 26, 14, 10, 14, 9, 10, 7, 20, 13, 12, 14, 12, 9, 12, 14, 24, 24, 14, 70]
+    for i, w in enumerate(widths, 1):
+        ws.column_dimensions[ws.cell(1, i).column_letter].width = w
+    for row in ws.iter_rows(min_row=2):
+        for idx in (9, 10, 11, 14):
+            row[idx].number_format = "#,##0"
+        if row[0].value == "Overdue":
+            row[0].font = Font(bold=True, color="C00000")
+    ws.freeze_panes = "C2"; ws.auto_filter.ref = ws.dimensions
+
+    s2 = wb.create_sheet("Summary")
+    filt = [("Bank", bank), ("Product", product), ("Promise from", date_from), ("Promise to", date_to),
+            ("Segment", seg_lbl.get(segment or "", "")), ("Cycle", cycle), ("Bucket", dpd_bucket), ("Search", q)]
+    s2.append(["PTP tracker export", f"generated {datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime('%d-%m-%Y %H:%M')} IST by {user.name}"])
+    s2.append(["Filters", ", ".join(f"{k}: {v}" for k, v in filt if v) or "none (all promises in your scope)"])
+    s2.append([])
+    for title, d in (("By status", summ_seg), ("By caller", summ_caller), ("By FOS", summ_fos)):
+        s2.append([title, "Cases", "Promised (PTP) ₹", "Pending ₹"])
+        for cell in s2[s2.max_row]:
+            cell.font = Font(bold=True)
+        for k, (n, p, pe) in sorted(d.items(), key=lambda kv: -kv[1][0]):
+            s2.append([k, n, round(p), round(pe)])
+        s2.append(["Total", sum(v[0] for v in d.values()), round(sum(v[1] for v in d.values())),
+                   round(sum(v[2] for v in d.values()))])
+        s2[s2.max_row][0].font = Font(bold=True)
+        s2.append([])
+    s2.column_dimensions["A"].width = 34
+    for col in "BCD":
+        s2.column_dimensions[col].width = 18
+
+    out = io.BytesIO(); wb.save(out)
+    audit.record(db, user, "download", None, entity_type="download",
+                 detail=f"Downloaded PTP tracker ({len(rows)} rows)")
+    db.commit()
+    fname = "PTP_Tracker_" + "_".join(x for x in (bank, product, segment) if x).replace(" ", "_") + \
+            ("_" if (bank or product or segment) else "") + today.isoformat() + ".xlsx"
+    return StreamingResponse(io.BytesIO(out.getvalue()),
+                             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f"attachment; filename={fname}"})
+
+
 @router.get("/case/{case_id}", response_model=list[schemas.CallOut])
 def calls_for_case(case_id: int, db: Session = Depends(get_db),
                    user: models.User = Depends(get_current_user)):
