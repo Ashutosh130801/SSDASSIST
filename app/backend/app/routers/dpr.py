@@ -405,6 +405,18 @@ def _prepare(content, default_bank, product, user, db, month_bucket=None):
         status_txt = str(r.get(cols["status"]) or "").strip().upper() if cols["status"] else ""
         explicit_unpaid = any(x in status_txt for x in
                               ("UNPAID", "BOUNCE", "FAIL", "REVERS", "RETURN", "DISHON", "REJECT", "NACHFAIL"))
+        # The bank EXPLICITLY says this row is paid (status reads PAID / SUCCESS / SETTLED …, or the
+        # status column itself carries the settlement type NORM / STAB / ROLLBACK). That is the
+        # bank's confirmation → the case must end PAID even if the amount is below the NORM/STAB
+        # target. (Before: without a separate NORM/STAB column such rows were re-derived → PARTIAL.)
+        st_ns = _ns_val(status_txt) if status_txt else None
+        if ns is None and st_ns:
+            ns = st_ns                       # "STATUS = STAB" → that's the settlement tag too
+        explicit_paid = bool(status_txt) and not explicit_unpaid and (
+            any(x in status_txt for x in ("PAID", "SUCCESS", "SETTLED", "CLOSED", "COLLECT", "RECEIVED", "YES", "DONE"))
+            or st_ns is not None)
+        if explicit_paid:
+            paid = True
         has_amt = amount is not None
         field_ups = _proposed_fields(match, r, field_cols)   # incl. OD NORM/STAB → norm_amount/stab_amount
 
@@ -446,7 +458,8 @@ def _prepare(content, default_bank, product, user, db, month_bucket=None):
                       "current": match.paid_status,
                       "updates": {k: str(v) for k, v in field_ups.items()},
                       "_case": match, "_amount": amount, "_ns": ns, "_fields": field_ups,
-                      "_mode": mode, "_target": target, "_delta": delta, "_paid": paid})
+                      "_mode": mode, "_target": target, "_delta": delta, "_paid": paid,
+                      "_xpaid": explicit_paid, "_has_status": bool(status_txt)})
     # A DPR may list the same account more than once. The amount is a CUMULATIVE snapshot, so keep
     # one row per case (the highest amount) — otherwise its delta would be booked twice.
     best = {}
@@ -613,11 +626,16 @@ async def dpr_commit(file: UploadFile = File(...), default_bank: str = Form(...)
             case.received_amount = target
             # DPR AUTHORITY: if the bank marked the row PAID with a NORM/STAB tag, honour it as a
             # confirmed settlement — stays PAID under that tag even if the amount is below target.
-            if it.get("_paid") and ns:
-                case.norm_stab = ns
+            if it.get("_xpaid") or (it.get("_paid") and ns):
+                # Bank confirmed PAID (explicit status, or a NORM/STAB tag on a paid row) → stays
+                # PAID even below the settlement target. Tag from the DPR if given, else keep the
+                # case's existing tag.
+                if ns:
+                    case.norm_stab = ns
                 case.paid_locked = True
-            else:
-                case.paid_locked = False        # a non-paid / untagged snapshot re-derives normally
+            elif it.get("_has_status"):
+                case.paid_locked = False        # status says something else (FLOW / PENDING …) → re-derive
+            # else: amount-only DPR (no status) → keep any earlier bank confirmation as-is
             new_status = paymath.recompute(case)   # paid_locked → PAID + keeps the tag; else auto-tag
             if delta != 0:
                 _log_payment(case, delta, f"DPR reconciled: total ₹{target} (Δ {delta})")
