@@ -176,6 +176,16 @@ fun CaseDetailScreen(vm: AuthViewModel, user: User, caseId: Int, onBack: () -> U
                         { scope.launch { runCatching { vm.repo.chatCallback(case.id, null) } } }
                     } else null,
                 )
+                // 🚩 Lead / office tools: escalate ↔ release, mark paid / unpaid, undo last change.
+                if (!frontLine || (user.isTelecaller && !lockedForMe)) {
+                    `in`.recoveriq.app.ui.screens.CaseManageCard(
+                        vm = vm, user = user, caseId = case.id, escalated = case.escalated == true,
+                        paid = (case.paidStatus ?: "").equals("PAID", true) || case.status == "paid",
+                        pending = case.pendingAmount, isCreditCard = case.segment == "Credit Card" ||
+                            case.normAmount > 0 || case.stabAmount > 0,
+                        onChanged = { refresh++ },
+                    )
+                }
                 // 📝 Work trail between calls & visits: when the case was last worked + the next step.
                 AsyncContent(key = refresh, block = { runCatching { vm.repo.workLog(caseId) }.getOrNull() ?: `in`.recoveriq.app.data.WorkLogList() }) { wl, _ ->
                     val lt = wl.lastTouch

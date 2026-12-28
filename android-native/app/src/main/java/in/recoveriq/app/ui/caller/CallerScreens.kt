@@ -12,6 +12,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import kotlinx.coroutines.launch
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -115,6 +116,18 @@ fun PtpTrackerScreen(vm: AuthViewModel, onOpenCase: (Int) -> Unit) {
                 }
             }
             val rows = resp.rows.filter { it.bucket == bucket }
+            // ⬇ Excel of this group with every filter applied (same export as the web PTP tracker).
+            val dlCtx = androidx.compose.ui.platform.LocalContext.current
+            val dlScope = androidx.compose.runtime.rememberCoroutineScope()
+            OutlinedButton(enabled = rows.isNotEmpty(), modifier = Modifier.padding(top = 6.dp), onClick = {
+                dlScope.launch {
+                    `in`.recoveriq.app.ui.common.downloadAndOpen(dlCtx, vm,
+                        `in`.recoveriq.app.ui.common.queryPath("api/calls/ptp-tracker/export.xlsx",
+                            "segment" to bucket, "date_from" to dFrom, "date_to" to dTo,
+                            "caller_id" to callerId, "fos_id" to fosId),
+                        "PTP_Tracker_${bucket}.xlsx")
+                }
+            }) { Text("⬇ Excel (${rows.size})") }
             if (rows.isEmpty()) {
                 EmptyState("No promises in this group.")
             } else {

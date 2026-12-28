@@ -356,6 +356,33 @@ fun AttendanceScreen(vm: AuthViewModel, user: User) {
             }
             Text("${cycle.first}  →  ${cycle.second}", color = Muted, style = MaterialTheme.typography.labelMedium)
         }
+        // 📊 Excel reports for the office roles — range follows the tab (today / this month / salary cycle).
+        if (user.role in setOf("admin", "headoffice", "manager", "teamlead")) {
+            val (rs, re) = when (tab) {
+                "cycle" -> cycle
+                "month" -> java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).withDayOfMonth(1).toString() to
+                    java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).toString()
+                else -> java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).toString().let { it to it }
+            }
+            Text("Excel reports · $rs → $re", color = Muted, style = MaterialTheme.typography.labelMedium)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { dlScope.launch {
+                    `in`.recoveriq.app.ui.common.downloadAndOpen(ctx, vm,
+                        `in`.recoveriq.app.ui.common.queryPath("api/attendance/fos-report/daily.xlsx", "start" to rs, "end" to re),
+                        "FOS_Daily_Visits_${rs}_to_$re.xlsx")
+                } }) { Text("FOS daily visits") }
+                OutlinedButton(onClick = { dlScope.launch {
+                    `in`.recoveriq.app.ui.common.downloadAndOpen(ctx, vm,
+                        `in`.recoveriq.app.ui.common.queryPath("api/attendance/fos-report/monthly.xlsx", "start" to rs, "end" to re),
+                        "FOS_Visit_Attendance_${rs}_to_$re.xlsx")
+                } }) { Text("FOS visit + attendance sheet") }
+                if (user.role != "teamlead") OutlinedButton(onClick = { dlScope.launch {
+                    `in`.recoveriq.app.ui.common.downloadAndOpen(ctx, vm,
+                        `in`.recoveriq.app.ui.common.queryPath("api/tracking/distance-report", "start" to rs, "end" to re),
+                        "Distance_report_${rs}_to_$re.xlsx")
+                } }) { Text("Distance / active hours") }
+            }
+        }
         if (tab == "month" || tab == "cycle") {
             val isCycle = tab == "cycle"
             AsyncContent(key = "attm|$tab|${cycle.first}|$role|$live",

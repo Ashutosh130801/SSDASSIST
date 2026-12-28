@@ -450,6 +450,129 @@ interface ApiService {
     @GET("api/liner")
     suspend fun liner(@Query("fos_id") fosId: Int? = null): Map<String, Any?>
 
+    // --- 🚩 Case management (lead / office roles): escalate ↔ release, mark paid / unpaid, undo ---
+    @POST("api/cases/{id}/escalate")
+    suspend fun escalateCase(@retrofit2.http.Path("id") id: Int,
+                             @Body body: Map<String, @JvmSuppressWildcards Any?> = emptyMap()): Map<String, Any?>
+
+    @POST("api/cases/{id}/deescalate")
+    suspend fun deescalateCase(@retrofit2.http.Path("id") id: Int,
+                               @Body body: Map<String, @JvmSuppressWildcards Any?> = emptyMap()): Map<String, Any?>
+
+    @POST("api/cases/{id}/mark-paid")
+    suspend fun markPaid(@retrofit2.http.Path("id") id: Int,
+                         @Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
+    @POST("api/cases/{id}/mark-unpaid")
+    suspend fun markUnpaid(@retrofit2.http.Path("id") id: Int,
+                           @Body body: Map<String, @JvmSuppressWildcards Any?> = emptyMap()): Map<String, Any?>
+
+    @POST("api/cases/{id}/undo")
+    suspend fun undoLast(@retrofit2.http.Path("id") id: Int,
+                         @Body body: Map<String, @JvmSuppressWildcards Any?> = emptyMap()): Map<String, Any?>
+
+    // --- 🚨 Team-lead feedback alerts ---
+    @GET("api/tl-alerts")
+    suspend fun tlAlerts(@Query("month_bucket") monthBucket: String? = "current",
+                         @Query("source") source: String? = "all",
+                         @Query("status") status: String? = null,
+                         @Query("severity") severity: String? = null,
+                         @Query("q") q: String? = null): Map<String, Any?>
+
+    @GET("api/tl-alerts/count")
+    suspend fun tlAlertCount(): Map<String, Any?>
+
+    @POST("api/tl-alerts/seen")
+    suspend fun tlAlertsSeen(@Body body: Map<String, @JvmSuppressWildcards Any?> = emptyMap()): Map<String, Any?>
+
+    @POST("api/tl-alerts/{kind}/{id}/review")
+    suspend fun tlAlertReview(@retrofit2.http.Path("kind") kind: String, @retrofit2.http.Path("id") id: Int,
+                              @Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
+    // --- 🗺️ Route plans — team view ---
+    @GET("api/route-plan/team")
+    suspend fun routePlanTeam(@Query("day") day: String? = null): Map<String, Any?>
+
+    @GET("api/route-plan/team/{uid}")
+    suspend fun routePlanTeamOne(@retrofit2.http.Path("uid") uid: Int, @Query("day") day: String? = null): Map<String, Any?>
+
+    @POST("api/route-plan/team/{uid}/review")
+    suspend fun routePlanReview(@retrofit2.http.Path("uid") uid: Int, @Query("day") day: String?,
+                                @Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
+    @POST("api/route-plan/team/{uid}/push")
+    suspend fun routePlanPush(@retrofit2.http.Path("uid") uid: Int,
+                              @Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
+    @GET("api/route-plan/team/{uid}/cases")
+    suspend fun routePlanFosCases(@retrofit2.http.Path("uid") uid: Int, @Query("q") q: String = ""): Map<String, Any?>
+
+    // --- 🚩 Escalated cases ---
+    @GET("api/cases/escalated")
+    suspend fun escalatedCases(@Query("mine") mine: Boolean = false): List<Case>
+
+    // --- 🤝 Joint allocation review ---
+    @GET("api/cases/joint-list")
+    suspend fun jointList(@Query("fos_id") fosId: Int? = null): Map<String, Any?>
+
+    @POST("api/cases/joint-unallocate")
+    suspend fun jointUnallocate(@Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
+    // --- ⬇ Generic file download (any server-relative path incl. query, e.g. Excel reports) ---
+    @Streaming
+    @GET
+    suspend fun downloadFile(@retrofit2.http.Url url: String): ResponseBody
+
+    // --- ⏰ Field alerts ---
+    @GET("api/field-alerts")
+    suspend fun fieldAlerts(@Query("day_from") dayFrom: String? = null, @Query("day_to") dayTo: String? = null,
+                            @Query("kind") kind: String? = null, @Query("status") status: String? = null): Map<String, Any?>
+
+    // --- 📍 Pin approvals ---
+    @GET("api/pin-requests")
+    suspend fun pinRequests(@Query("status") status: String = "pending"): Map<String, Any?>
+
+    @POST("api/pin-requests/{id}/decide")
+    suspend fun pinDecide(@retrofit2.http.Path("id") id: Int,
+                          @Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
+    // --- 📜 Audit log ---
+    @GET("api/audit/filters")
+    suspend fun auditFilters(): Map<String, Any?>
+
+    @GET("api/audit")
+    suspend fun auditList(@Query("action") action: String? = null, @Query("emp") emp: Int? = null,
+                          @Query("role") role: String? = null, @Query("bank") bank: String? = null,
+                          @Query("q") q: String? = null, @Query("days") days: Int? = null,
+                          @Query("limit") limit: Int = 100, @Query("offset") offset: Int = 0): Map<String, Any?>
+
+    // --- 🏦 Bank feedback ---
+    @GET("api/feedback")
+    suspend fun bankFeedback(@Query("bank") bank: String, @Query("product") product: String,
+                             @Query("day") day: String? = null,
+                             @Query("month_bucket") monthBucket: String? = null): Map<String, Any?>
+
+    // --- 🆘 Help & Support tickets ---
+    @GET("api/support/meta")
+    suspend fun supportMeta(): Map<String, Any?>
+
+    @GET("api/support/tickets")
+    suspend fun supportTickets(@Query("status") status: String? = null): Map<String, Any?>
+
+    @POST("api/support/tickets")
+    suspend fun supportCreate(@Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
+    @GET("api/support/tickets/{id}")
+    suspend fun supportTicket(@retrofit2.http.Path("id") id: Int): Map<String, Any?>
+
+    @POST("api/support/tickets/{id}/reply")
+    suspend fun supportReply(@retrofit2.http.Path("id") id: Int,
+                             @Body body: Map<String, @JvmSuppressWildcards Any?>): Map<String, Any?>
+
+    // --- 👁️ Field TL (Team Follow-up) board ---
+    @GET("api/team-follow/me/members")
+    suspend fun teamFollowMembers(@Query("month_bucket") monthBucket: String? = "current"): Map<String, Any?>
+
     @GET("api/chat/contacts")
     suspend fun chatContacts(): Map<String, Any?>
 

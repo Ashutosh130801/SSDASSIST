@@ -319,6 +319,56 @@ class Repository(context: Context) {
     suspend fun contactUpdate(caseId: Int, newAddress: String?, newPhone: String?): Case =
         Api.service.contactUpdate(caseId, mapOf("new_address" to newAddress, "new_phone" to newPhone))
 
+    // --- Case management (escalate / mark paid / undo) ---
+    suspend fun escalateCase(id: Int) = Api.service.escalateCase(id)
+    suspend fun deescalateCase(id: Int) = Api.service.deescalateCase(id)
+    suspend fun markPaid(id: Int, amount: Double?, normStab: String?, autoDebit: Boolean, note: String?) =
+        Api.service.markPaid(id, mapOf("amount" to amount, "norm_stab" to normStab?.ifBlank { null },
+            "auto_debit" to autoDebit, "note" to note?.ifBlank { null }, "mode" to "MANUAL"))
+    suspend fun markUnpaid(id: Int) = Api.service.markUnpaid(id)
+    suspend fun undoLast(id: Int) = Api.service.undoLast(id)
+
+    // --- Team-lead pack ---
+    suspend fun tlAlerts(source: String, status: String?, severity: String?, q: String?) =
+        Api.service.tlAlerts("current", source, status?.ifBlank { null }, severity?.ifBlank { null }, q?.ifBlank { null })
+    suspend fun tlAlertCount() = Api.service.tlAlertCount()
+    suspend fun tlAlertsSeen() = Api.service.tlAlertsSeen()
+    suspend fun tlAlertReview(kind: String, id: Int, note: String?, undo: Boolean = false) =
+        Api.service.tlAlertReview(kind, id, if (undo) mapOf("undo" to true) else mapOf("note" to note?.ifBlank { null }))
+    suspend fun routePlanTeam(day: String?) = Api.service.routePlanTeam(day)
+    suspend fun routePlanTeamOne(uid: Int, day: String?) = Api.service.routePlanTeamOne(uid, day)
+    suspend fun routePlanReview(uid: Int, day: String?, note: String) = Api.service.routePlanReview(uid, day, mapOf("note" to note))
+    suspend fun routePlanPush(uid: Int, caseId: Int, day: String?) =
+        Api.service.routePlanPush(uid, mapOf("case_id" to caseId, "day" to day))
+    suspend fun routePlanFosCases(uid: Int, q: String) = Api.service.routePlanFosCases(uid, q)
+    suspend fun escalatedCases(mine: Boolean) = Api.service.escalatedCases(mine)
+    suspend fun jointList(fosId: Int?) = Api.service.jointList(fosId)
+    suspend fun jointUnallocate(caseIds: List<Int>, fosId: Int?, reason: String?) =
+        Api.service.jointUnallocate(mapOf("case_ids" to caseIds, "fos_id" to fosId, "reason" to reason?.ifBlank { null }))
+
+    // --- Manager / head-office pack ---
+    suspend fun downloadFile(path: String): okhttp3.ResponseBody = Api.service.downloadFile(path.removePrefix("/"))
+    suspend fun fieldAlerts(from: String?, to: String?, kind: String?, status: String?) =
+        Api.service.fieldAlerts(from, to, kind?.ifBlank { null }, status?.ifBlank { null })
+    suspend fun pinRequests(status: String) = Api.service.pinRequests(status)
+    suspend fun pinDecide(id: Int, approve: Boolean, note: String?) =
+        Api.service.pinDecide(id, mapOf("approve" to approve, "note" to note?.ifBlank { null }))
+    suspend fun auditFilters() = Api.service.auditFilters()
+    suspend fun auditList(action: String?, emp: Int?, q: String?, days: Int?, offset: Int) =
+        Api.service.auditList(action = action?.ifBlank { null }, emp = emp, q = q?.ifBlank { null }, days = days, offset = offset)
+    suspend fun bankFeedback(bank: String, product: String, day: String?) = Api.service.bankFeedback(bank, product, day)
+
+    // --- Help & Support ---
+    suspend fun supportMeta() = Api.service.supportMeta()
+    suspend fun supportTickets() = Api.service.supportTickets()
+    suspend fun supportCreate(category: String, subject: String, message: String) =
+        Api.service.supportCreate(mapOf("category" to category, "subject" to subject, "message" to message))
+    suspend fun supportTicket(id: Int) = Api.service.supportTicket(id)
+    suspend fun supportReply(id: Int, text: String) = Api.service.supportReply(id, mapOf("text" to text))
+
+    // --- Field TL (Team Follow-up) ---
+    suspend fun teamFollowMembers(monthBucket: String) = Api.service.teamFollowMembers(monthBucket)
+
     // --- Collaboration / ops ---
     suspend fun rtsb(monthBucket: String?, role: String?) =
         Api.service.rtsb(monthBucket?.ifBlank { null }, role?.ifBlank { null })

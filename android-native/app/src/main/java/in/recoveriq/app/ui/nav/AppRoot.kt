@@ -19,6 +19,12 @@ import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.PinDrop
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Phone
@@ -311,7 +317,8 @@ private fun HomeScaffold(
     val items = remember(user.role, payslipsOn) {
         navEntriesFor(vm, user, onOpenCase, onNeedTrackingPermissions, onRequestBatteryExemption) +
             NavEntry("attendance", "Attendance", Icons.Filled.Schedule) { AttendanceScreen(vm, user) } +
-            (if (payslipsOn) listOf(NavEntry("payslips", "My Payslips", Icons.Filled.Receipt) { PayslipsScreen(vm) }) else emptyList())
+            (if (payslipsOn) listOf(NavEntry("payslips", "My Payslips", Icons.Filled.Receipt) { PayslipsScreen(vm) }) else emptyList()) +
+            NavEntry("help", "Help & Support", Icons.Filled.SupportAgent) { `in`.recoveriq.app.ui.screens.HelpSupportScreen(vm) }
     }
     // Section back-stack: Back steps through the sections you actually visited (full history)
     // instead of exiting the app or jumping to home. Persisted across rotation / process death
@@ -472,6 +479,24 @@ private fun navEntriesFor(
     val todo = NavEntry("todo", "My Work Queue", Icons.Filled.Handshake) { TodoScreen(vm, user, onOpenCase) }
     val rtsb = NavEntry("rtsb", "RTSB", Icons.Filled.EmojiEvents) { RtsbScreen(vm, user) }
     val monitor = NavEntry("monitor", "Live Monitor", Icons.Filled.History) { MonitorScreen(vm, user) }
+    // Team-lead pack (also for manager / head office / admin, where the server allows it)
+    val tlAlerts = NavEntry("tlalerts", "Feedback Alerts", Icons.Filled.NotificationsActive) {
+        `in`.recoveriq.app.ui.teamlead.TlAlertsScreen(vm, onOpenCase) }
+    val routePlans = NavEntry("routeplans", "Route Plans", Icons.Filled.Directions) {
+        `in`.recoveriq.app.ui.teamlead.RoutePlansTeamScreen(vm, onOpenCase) }
+    val escalations = NavEntry("escalations", "Escalations", Icons.Filled.Flag) {
+        `in`.recoveriq.app.ui.teamlead.EscalationsScreen(vm, user, onOpenCase) }
+    val jointReview = NavEntry("jointreview", "Joint Cases", Icons.Filled.Handshake) {
+        `in`.recoveriq.app.ui.teamlead.JointReviewScreen(vm, onOpenCase) }
+    // Manager / head-office pack
+    val fieldAlerts = NavEntry("fieldalerts", "Field Alerts", Icons.Filled.Alarm) {
+        `in`.recoveriq.app.ui.screens.FieldAlertsScreen(vm) }
+    val pinApprovals = NavEntry("pins", "Pin Approvals", Icons.Filled.PinDrop) {
+        `in`.recoveriq.app.ui.screens.PinApprovalsScreen(vm, onOpenCase) }
+    val auditLog = NavEntry("audit", "Audit Log", Icons.Filled.History) {
+        `in`.recoveriq.app.ui.screens.AuditLogScreen(vm, onOpenCase) }
+    val bankFeedback = NavEntry("feedback", "Bank Feedback", Icons.Filled.AccountBalance) {
+        `in`.recoveriq.app.ui.screens.BankFeedbackScreen(vm, onOpenCase) }
 
     return when (user.role) {
         "fos" -> listOf(
@@ -495,14 +520,17 @@ private fun navEntriesFor(
             dashboard,
             NavEntry("queue", "Calling", Icons.Filled.Phone) { CallQueueScreen(vm, onOpenCase) },
             NavEntry("ptp", "PTP Tracker", Icons.Filled.Handshake) { PtpTrackerScreen(vm, onOpenCase) },
+            bankFeedback,
             NavEntry("myperf", "My Performance", Icons.Filled.EmojiEvents) { MyPerformanceScreen(vm, user) },
             todo,
             profile, leave, security,
         )
         "teamlead" -> listOf(
             NavEntry("tldash", "My Team", Icons.Filled.Groups) { TeamLeadDashboardScreen(vm, onOpenCase) },
+            tlAlerts, routePlans,
             NavEntry("cases", "Team Accounts", Icons.Filled.Receipt) { PortfolioScreen(vm, onOpenCase) },
             NavEntry("ptp", "PTP Tracker", Icons.Filled.Handshake) { PtpTrackerScreen(vm, onOpenCase) },
+            escalations, jointReview, fieldAlerts, pinApprovals, auditLog, bankFeedback,
             mis, rtsb, monitor, todo,
             profile, leave, security,
         )
@@ -511,8 +539,10 @@ private fun navEntriesFor(
             NavEntry("cases", "Accounts", Icons.Filled.Receipt) { PortfolioScreen(vm, onOpenCase) },
             mis, rtsb, monitor, todo,
             NavEntry("ptp", "PTP Tracker", Icons.Filled.Handshake) { PtpTrackerScreen(vm, onOpenCase) },
+            escalations, jointReview,
             NavEntry("legal", "Litigation", Icons.Filled.Gavel) { LitigationScreen(vm) },
             NavEntry("map", "Field Tracking", Icons.Filled.Map) { LiveMapScreen(vm) },
+            routePlans, fieldAlerts, pinApprovals, auditLog, bankFeedback,
             NavEntry("staff", "Team", Icons.Filled.Groups) { TeamScreen(vm) },
             profile, leave,
             NavEntry("templates", "Communication", Icons.Filled.Phone) { CommunicationScreen(vm) },
@@ -522,13 +552,25 @@ private fun navEntriesFor(
         // HR: identity card + leave + change-request review + security (no case portfolios).
         "hr" -> listOf(profile, changeReqs, leave, security)
         "it", "staff" -> listOf(profile, leave, security)
+        // Field TL (Team Follow-up): read-only board of the people they follow + MIS — same as the web menu.
+        "teamfollower" -> listOf(
+            NavEntry("followdash", "Field TL", Icons.Filled.Groups) { `in`.recoveriq.app.ui.screens.FieldTlScreen(vm, user) },
+            mis, profile, leave, security,
+        )
         else -> listOfNotNull( // admin + head office + backend + support views
             dashboard,
             NavEntry("cases", "Accounts", Icons.Filled.Receipt) { PortfolioScreen(vm, onOpenCase) },
             mis, rtsb, monitor, todo,
             NavEntry("ptp", "PTP Tracker", Icons.Filled.Handshake) { PtpTrackerScreen(vm, onOpenCase) },
+            if (user.role in setOf("admin", "headoffice", "backend")) escalations else null,
+            if (user.role in setOf("admin", "headoffice")) jointReview else null,
             NavEntry("legal", "Litigation", Icons.Filled.Gavel) { LitigationScreen(vm) },
             NavEntry("map", "Field Tracking", Icons.Filled.Map) { LiveMapScreen(vm) },
+            if (user.role in setOf("admin", "headoffice")) routePlans else null,
+            if (user.role in setOf("admin", "headoffice")) fieldAlerts else null,
+            if (user.role in setOf("admin", "headoffice")) pinApprovals else null,
+            if (user.role in setOf("admin", "headoffice")) auditLog else null,
+            if (user.role in setOf("admin", "headoffice", "backend")) bankFeedback else null,
             NavEntry("records", "Activity", Icons.Filled.History) { ActivityScreen(vm) },
             NavEntry("staff", "Team", Icons.Filled.Groups) { TeamScreen(vm) },
             if (user.isAdmin) changeReqs else null,   // approvers are admin + HR only
